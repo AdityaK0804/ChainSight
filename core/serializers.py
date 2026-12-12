@@ -34,7 +34,7 @@ class InventoryItemSerializer(serializers.ModelSerializer):
 
 
 class OrderSerializer(serializers.ModelSerializer):
-    total_value = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    total_value = serializers.DecimalField(max_digits=21, decimal_places=2, read_only=True)
     is_overdue = serializers.BooleanField(read_only=True)
     delay_days = serializers.IntegerField(read_only=True)
     supplier_name = serializers.CharField(source='supplier.name', read_only=True)
@@ -44,7 +44,7 @@ class OrderSerializer(serializers.ModelSerializer):
         model = Order
         fields = [
             'id', 'order_number', 'supplier', 'supplier_name',
-            'item', 'item_sku', 'quantity', 'unit_price', 'total_value',
+            'item', 'item_sku', 'quantity', 'received_quantity', 'remaining_quantity', 'unit_price', 'total_value',
             'status', 'order_date', 'expected_delivery', 'actual_delivery',
             'delay_risk_score', 'is_overdue', 'delay_days', 'notes', 'created_at',
         ]

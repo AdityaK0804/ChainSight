@@ -1,0 +1,7 @@
+Welcome to ChainSight.
+
+Confirm this email address to open your workspace.
+
+{% if code %}{{ code }}{% else %}{{ activate_url }}{% endif %}
+
+If you didn’t request this, you can ignore the email.

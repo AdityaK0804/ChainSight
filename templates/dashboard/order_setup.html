@@ -1,0 +1,18 @@
+{% extends 'dashboard/base_dashboard.html' %}
+{% block page_title %}Add order{% endblock %}
+{% block heading %}Add order{% endblock %}
+{% block content %}
+<section class="panel empty first-use">
+  {% if needs_product %}
+    {% icon 'package' 32 %}
+    <h2>What are you ordering?</h2>
+    <p>Add your first product to start the order.</p>
+    <a class="btn primary" href="{% url 'add' 'products' %}?for_order=1">Add product</a>
+  {% else %}
+    {% icon 'building-2' 32 %}
+    <h2>Who supplies {% if product %}{{ product.name }}{% else %}your products{% endif %}?</h2>
+    <p>Add a supplier to continue with your order.</p>
+    <a class="btn primary" href="{% url 'add' 'suppliers' %}?for_order=1{% if product %}&amp;product={{ product.pk }}{% endif %}">Add supplier</a>
+  {% endif %}
+</section>
+{% endblock %}

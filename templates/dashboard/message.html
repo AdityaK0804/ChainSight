@@ -1,0 +1,24 @@
+{% extends 'dashboard/base_dashboard.html' %}
+{% block page_title %}Contact supplier{% endblock %}
+{% block heading %}Contact supplier{% endblock %}
+{% block actions %}<a class="btn secondary" href="{% url 'receive' order.pk %}">Back</a>{% endblock %}
+{% block content %}
+<div class="ops">
+  <section class="panel">
+    <h2>{{ subject }}</h2>
+    <p>To {{ order.supplier.name }} · {{ recipient|default:"No email address" }}</p>
+    {% if enabled %}
+    <form method="post" class="compose">{% csrf_token %}<input type="hidden" name="workspace_id" value="{{ workspace_owner.pk }}">
+      {% include 'fields.html' %}<button class="btn primary">Send email</button>
+    </form>
+    {% else %}
+    <p>{% if user.profile.is_demo %}Email is disabled in the demo.{% elif not can_write %}Only editors can send messages.{% else %}Email delivery is disabled. Copy this draft to use in your mail app.{% endif %}</p>
+    <textarea readonly rows="8" aria-label="Email draft">{{ form.initial.body }}</textarea>
+    {% endif %}
+  </section>
+  {% if history %}<section class="panel"><h2>Message history</h2>
+    {% for entry in history %}<details><summary>{{ entry.created_at|date:"M j, g:i a" }} · {{ entry.status|capfirst }}</summary>
+    <small>{{ entry.recipient }}</small><p>{{ entry.body|linebreaksbr }}</p></details>{% endfor %}
+  </section>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,55 @@
+{% extends 'dashboard/base_dashboard.html' %}
+{% load humanize %}
+{% block page_title %}{{ order.order_number }} · Receiving{% endblock %}
+{% block heading %}{% if order.remaining_quantity %}Receive stock{% else %}Receipt history{% endif %}{% endblock %}
+{% block actions %}<a class="btn secondary" href="{% url 'orders' %}">{% icon 'arrow-left' 16 %} Orders</a>{% endblock %}
+{% block content %}
+<div class="receiving split">
+  <section class="panel">
+    <div class="panel-title">
+      <a href="{% url 'edit' 'orders' order.pk %}">{{ order.order_number }} {% icon 'arrow-up-right' 14 %}</a>
+      <span class="pill {{ order.status }}">{{ order.get_status_display }}</span>
+    </div>
+    <div class="item-title"><span class="tile">{% icon 'package' 24 %}</span><div><h2>{{ order.item.name }}</h2><p>{{ order.item.sku }} · {{ order.supplier.name }}</p></div></div>
+    <div class="receipt-total"><strong>{{ order.received_quantity|intcomma }} of {{ order.quantity|intcomma }} received</strong>
+      {% if order.remaining_quantity %}<span>{{ order.remaining_quantity|intcomma }} outstanding</span>{% endif %}
+    </div>
+    <progress aria-label="Units received" value="{{ order.received_quantity }}" max="{{ order.quantity }}"></progress>
+    {% if order.remaining_quantity and can_write %}
+    <p class="contact-link"><a href="{% url 'supplier_message' order.pk %}">Contact supplier {% icon 'arrow-up-right' 15 %}</a></p>
+    <form method="post" class="receipt-form" data-stock="{{ order.item.current_stock }}" data-remaining="{{ order.remaining_quantity }}">
+      {% csrf_token %}<input type="hidden" name="workspace_id" value="{{ workspace_owner.pk }}">{% include 'fields.html' %}
+      <div class="stock-change" aria-live="polite">
+        <div>Current stock<strong>{{ order.item.current_stock|intcomma }}</strong></div>{% icon 'arrow-right' %}
+        <div>New stock<strong id="new-stock">—</strong></div>
+        <div>Still due<strong id="still-due">—</strong></div>
+      </div>
+      <p>Confirm only units that have arrived. This adds them to inventory immediately.</p>
+      <button class="btn primary">{% icon 'check' 17 %} Confirm receipt</button>
+    </form>
+    {% elif order.remaining_quantity %}<p>Only editors can receive stock.</p>
+    {% elif order.status == 'delivered' %}
+      <div class="receipt-end">{% icon 'circle-check' %} Delivered {{ order.actual_delivery|date:"M j, Y" }}</div>
+      <a href="{% url 'products' %}?q={{ order.item.sku|urlencode }}">View inventory {% icon 'arrow-right' 15 %}</a>
+    {% else %}<p>This order was cancelled. Previously received stock stays in inventory.</p>{% endif %}
+  </section>
+  <section class="panel">
+    <div class="panel-title"><h2>Delivery history</h2><span class="tile purple">{% icon 'history' %}</span></div>
+    {% for receipt in receipts %}
+    <div class="receipt-row">
+      <span class="tile green">{% icon 'check' 16 %}</span>
+      <div><strong>+{{ receipt.quantity|intcomma }} units</strong>
+        <p>{{ receipt.created_at|date:"M j, Y · g:i a T" }}</p>
+        {% if receipt.reference %}<p>{{ receipt.reference }}</p>{% endif %}
+        <small>{% if receipt.warehouse %}{{ receipt.warehouse }} · {% endif %}Stock after receipt &nbsp; {{ receipt.stock_after|intcomma }}</small>
+      </div>
+    </div>
+    {% empty %}
+      <p class="no-receipts">{% if order.status == 'delivered' %}Recorded as delivered before receipt tracking. Inventory has not been adjusted retroactively.{% else %}No receipts recorded yet.{% endif %}</p>
+    {% endfor %}
+    <div class="receipt-row"><span class="tile">{% icon 'clipboard-list' 17 %}</span>
+      <div><strong>Order placed</strong><p>{{ order.order_date|date:"M j, Y" }}</p><small>Expected {{ order.expected_delivery|date:"M j, Y" }}</small></div>
+    </div>
+  </section>
+</div>
+{% endblock %}

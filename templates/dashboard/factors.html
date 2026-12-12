@@ -1,0 +1,4 @@
+<section class="panel factors"><h2>{{ title }}</h2><p>{{ model }}</p>
+  <div class="score">{{ metric }} <strong>{{ value }}%</strong></div>
+  {% for name, percent in pairs %}<div>{{ name }}<span>{{ percent }}%</span></div><progress aria-label="{{ name }}" value="{{ percent }}" max="100"></progress>{% endfor %}
+</section>

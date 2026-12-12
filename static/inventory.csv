@@ -1,0 +1,3 @@
+sku,name,category,current_stock,unit_cost,reorder_point,reorder_quantity
+00123,Copper wire,raw_material,25,18.75,30,100
+PKG-002,Shipping carton,packaging,150,2.50,50,200
