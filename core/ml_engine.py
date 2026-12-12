@@ -15,14 +15,17 @@ import pickle
 from pathlib import Path
 
 import numpy as np
+from django.conf import settings
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestClassifier
 from sklearn.model_selection import train_test_split
 
-from django.utils import timezone
+from tempfile import NamedTemporaryFile
 
 logger = logging.getLogger(__name__)
 
-MODEL_DIR = Path(__file__).resolve().parent / 'ml_models'
+MODEL_DIR = settings.PREVIEW_DIR if settings.PUBLIC_PREVIEW else (
+    Path('/tmp/chainsight-models') if settings.ON_VERCEL else Path(__file__).resolve().parent / 'ml_models'
+)
 DELAY_MODEL_PATH = MODEL_DIR / 'delay_risk_model.pkl'
 STOCKOUT_MODEL_PATH = MODEL_DIR / 'stockout_risk_model.pkl'
 
@@ -115,15 +118,16 @@ def _train_delay_model():
     X, y = _generate_delay_training_data()
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
 
-    model = RandomForestClassifier(n_estimators=100, max_depth=10, random_state=42, n_jobs=-1)
+    model = RandomForestClassifier(n_estimators=100, max_depth=10, random_state=42, n_jobs=1)
     model.fit(X_train, y_train)
 
     accuracy = model.score(X_test, y_test)
     logger.info(f"Delay model trained. Test accuracy: {accuracy:.3f}")
 
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    with open(DELAY_MODEL_PATH, 'wb') as f:
+    with NamedTemporaryFile(dir=MODEL_DIR, delete=False) as f:
         pickle.dump(model, f)
+    os.replace(f.name, DELAY_MODEL_PATH)
 
     return model
 
@@ -143,8 +147,9 @@ def _train_stockout_model():
     logger.info(f"Stockout model trained. Test R²: {score:.3f}")
 
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    with open(STOCKOUT_MODEL_PATH, 'wb') as f:
+    with NamedTemporaryFile(dir=MODEL_DIR, delete=False) as f:
         pickle.dump(model, f)
+    os.replace(f.name, STOCKOUT_MODEL_PATH)
 
     return model
 
@@ -219,6 +224,12 @@ def predict_order_delay_risk(
     return prob, label
 
 
+def stockout_scores(rows):
+    if not rows:
+        return []
+    return np.clip(_load_stockout_model().predict(np.asarray(rows)), 0, 1).tolist()
+
+
 def predict_stockout_risk(
     current_stock: float,
     reorder_point: float,
@@ -233,144 +244,21 @@ def predict_stockout_risk(
     Returns:
         float: Risk score clipped to 0.0–1.0
     """
-    model = _load_stockout_model()
-    features = np.array([[
-        current_stock, reorder_point, lead_time_days,
-        avg_daily_consumption, supplier_reliability, pending_orders,
-    ]])
-    score = float(model.predict(features)[0])
-    return max(0.0, min(1.0, score))
+    return stockout_scores([(current_stock, reorder_point, lead_time_days,
+                             avg_daily_consumption, supplier_reliability, pending_orders)])[0]
 
 
-# ── Master Orchestrator ──────────────────────────────────────────────────
+def run_risk_analysis_for_all(owner=None):
+    from .risk import score_workspace
+    from django.contrib.auth.models import User
 
-def run_risk_analysis_for_all() -> dict:
-    """
-    Score all active orders and inventory items. Generate RiskAlerts.
-
-    Returns:
-        dict: {'orders_scored': N, 'items_scored': N, 'alerts_created': N}
-    """
-    from .models import Order, InventoryItem, RiskAlert, Supplier
-
-    # Delete existing unresolved alerts (fresh analysis)
-    RiskAlert.objects.filter(is_resolved=False).delete()
-
-    alerts_created = 0
-    orders_scored = 0
-    items_scored = 0
-
-    # ── Score Orders ─────────────────────────────────────────────────────
-    active_orders = (
-        Order.objects
-        .filter(status__in=['pending', 'confirmed', 'in_transit'])
-        .select_related('supplier', 'item')
-    )
-
-    for order in active_orders:
-        supplier = order.supplier
-        days_until = (order.expected_delivery - timezone.now().date()).days
-        past_delays = (
-            Order.objects
-            .filter(supplier=supplier, status='delayed')
-            .count()
-        )
-        country_risk = _get_country_risk(supplier.country)
-
-        prob, label = predict_order_delay_risk(
-            lead_time_days=supplier.lead_time_days,
-            supplier_on_time_rate=supplier.on_time_delivery_rate,
-            supplier_avg_delay=supplier.average_delay_days,
-            order_quantity=order.quantity,
-            days_until_delivery=days_until,
-            past_delays_count=past_delays,
-            country_risk=country_risk,
-        )
-
-        order.delay_risk_score = round(prob, 3)
-        order.save(update_fields=['delay_risk_score'])
-        orders_scored += 1
-
-        if label in ('medium', 'high'):
-            severity = 'critical' if label == 'high' else 'warning'
-            RiskAlert.objects.create(
-                alert_type='delay',
-                severity=severity,
-                title=f"{order.item.sku} — Delivery delay risk",
-                message=(
-                    f"Order {order.order_number} from {supplier.name} has a "
-                    f"{prob:.0%} delay probability. Expected delivery: "
-                    f"{order.expected_delivery.strftime('%b %d, %Y')}."
-                ),
-                related_order=order,
-                related_item=order.item,
-                related_supplier=supplier,
-            )
-            alerts_created += 1
-
-    # ── Score Inventory Items ────────────────────────────────────────────
-    items = InventoryItem.objects.select_related('supplier').all()
-
-    for item in items:
-        supplier = item.supplier
-        supplier_reliability = supplier.on_time_delivery_rate if supplier else 0.8
-        lead_time = supplier.lead_time_days if supplier else 7
-        pending_count = (
-            Order.objects
-            .filter(item=item, status__in=['pending', 'confirmed', 'in_transit'])
-            .count()
-        )
-        # Estimate daily consumption from recent orders
-        avg_daily = max(1.0, item.reorder_quantity / max(lead_time, 1) * 0.5)
-
-        score = predict_stockout_risk(
-            current_stock=item.current_stock,
-            reorder_point=item.reorder_point,
-            lead_time_days=lead_time,
-            avg_daily_consumption=avg_daily,
-            supplier_reliability=supplier_reliability,
-            pending_orders=pending_count,
-        )
-
-        item.stockout_risk_score = round(score, 3)
-        item.last_risk_updated = timezone.now()
-        item.save(update_fields=['stockout_risk_score', 'last_risk_updated'])
-        items_scored += 1
-
-        if score >= 0.75:
-            RiskAlert.objects.create(
-                alert_type='stockout',
-                severity='critical',
-                title=f"{item.sku} — Critical stockout risk",
-                message=(
-                    f"{item.name} has a risk score of {score:.0%}. "
-                    f"Current stock: {item.current_stock} units "
-                    f"(reorder point: {item.reorder_point})."
-                ),
-                related_item=item,
-                related_supplier=supplier,
-            )
-            alerts_created += 1
-        elif score >= 0.5:
-            RiskAlert.objects.create(
-                alert_type='stockout',
-                severity='warning',
-                title=f"{item.sku} — Elevated stockout risk",
-                message=(
-                    f"{item.name} has a risk score of {score:.0%}. "
-                    f"Current stock: {item.current_stock} units. "
-                    f"Consider placing a reorder."
-                ),
-                related_item=item,
-                related_supplier=supplier,
-            )
-            alerts_created += 1
-
-    return {
-        'orders_scored': orders_scored,
-        'items_scored': items_scored,
-        'alerts_created': alerts_created,
-    }
+    if owner is not None:
+        return score_workspace(owner)
+    totals = dict(items_scored=0, orders_scored=0, alerts_created=0)
+    for user in User.objects.all().iterator():
+        for key, value in score_workspace(user).items():
+            totals[key] += value
+    return totals
 
 
 def get_model_stats() -> dict:
@@ -382,11 +270,11 @@ def get_model_stats() -> dict:
     stockout_model = _load_stockout_model()
 
     # Re-generate test data to compute accuracy scores
-    X_delay, y_delay = _generate_delay_training_data(n_samples=400)
+    X_delay, y_delay = _generate_delay_training_data()
     _, X_d_test, _, y_d_test = train_test_split(X_delay, y_delay, test_size=0.2, random_state=42)
     delay_accuracy = round(float(delay_model.score(X_d_test, y_d_test)) * 100, 1)
 
-    X_stock, y_stock = _generate_stockout_training_data(n_samples=400)
+    X_stock, y_stock = _generate_stockout_training_data()
     _, X_s_test, _, y_s_test = train_test_split(X_stock, y_stock, test_size=0.2, random_state=42)
     stockout_r2 = round(float(stockout_model.score(X_s_test, y_s_test)) * 100, 1)
 
@@ -419,14 +307,7 @@ def get_model_stats() -> dict:
 
 
 def retrain_models() -> dict:
-    """Delete pkl files and retrain both models. Returns new stats."""
     global _delay_model_cache, _stockout_model_cache
-    _delay_model_cache = None
-    _stockout_model_cache = None
-    if DELAY_MODEL_PATH.exists():
-        DELAY_MODEL_PATH.unlink()
-    if STOCKOUT_MODEL_PATH.exists():
-        STOCKOUT_MODEL_PATH.unlink()
-    _train_delay_model()
-    _train_stockout_model()
+    _delay_model_cache = _train_delay_model()
+    _stockout_model_cache = _train_stockout_model()
     return get_model_stats()

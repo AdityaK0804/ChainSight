@@ -1,9 +1,7 @@
 from django.test import TestCase
 from django.contrib.auth.models import User
 from rest_framework.test import APIClient
-from core.models import Supplier, InventoryItem, Order, RiskAlert
-from django.utils import timezone
-from datetime import timedelta
+from core.models import Supplier, InventoryItem, RiskAlert
 
 
 class APIEndpointTest(TestCase):
@@ -12,10 +10,10 @@ class APIEndpointTest(TestCase):
         self.user = User.objects.create_user('apiuser', 'api@test.com', 'password123')
         self.client.force_authenticate(user=self.user)
 
-        self.supplier = Supplier.objects.create(
+        self.supplier = Supplier.objects.create(owner=self.user,
             name='Test Co', country='Germany', contact_email='t@t.de',
             lead_time_days=10, on_time_delivery_rate=0.95, average_delay_days=0.3)
-        self.item = InventoryItem.objects.create(
+        self.item = InventoryItem.objects.create(owner=self.user,
             name='Test Part', sku='TST-001', category='component',
             current_stock=200, reorder_point=50, unit_cost=12.50, supplier=self.supplier)
 
@@ -29,7 +27,7 @@ class APIEndpointTest(TestCase):
         self.assertEqual(res.status_code, 200)
 
     def test_inventory_low_stock_filter(self):
-        InventoryItem.objects.create(name='Low', sku='LOW-001', category='component',
+        InventoryItem.objects.create(owner=self.user, name='Low', sku='LOW-001', category='component',
                                      current_stock=10, reorder_point=100, unit_cost=1.0)
         res = self.client.get('/api/inventory/?low_stock=true')
         self.assertEqual(res.status_code, 200)
@@ -51,7 +49,7 @@ class APIEndpointTest(TestCase):
         self.assertIn('unresolved_alerts', res.data)
 
     def test_resolve_alert(self):
-        alert = RiskAlert.objects.create(
+        alert = RiskAlert.objects.create(owner=self.user,
             alert_type='stockout', severity='warning',
             title='Test Alert', message='Test message')
         self.assertFalse(alert.is_resolved)

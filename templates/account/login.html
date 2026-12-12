@@ -1,0 +1,13 @@
+{% extends 'auth/shell.html' %}
+{% load socialaccount %}
+{% block title %}Log in · ChainSight{% endblock %}
+{% block card %}
+<h1>Welcome back</h1><p>Log in to your ChainSight workspace.</p>
+<form method="post">{% csrf_token %}{{ redirect_field }}
+{% include 'fields.html' %}
+<a href="{% url 'account_reset_password' %}">Forgot your password?</a>
+<button class="btn primary">Log in {% icon 'arrow-right' %}</button></form>
+{% get_providers as providers %}
+{% for provider in providers %}<form method="post" action="{% provider_login_url provider.id %}">{% csrf_token %}<button class="btn secondary">Continue with {{ provider.name }}</button></form>{% endfor %}
+<p>New to ChainSight? <a href="{% url 'signup_step1' %}">Create an account</a></p>
+{% endblock %}

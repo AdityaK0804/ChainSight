@@ -1,10 +1,7 @@
 from django.test import TestCase, Client
 from django.contrib.auth.models import User
 from django.urls import reverse
-from core.models import Supplier, InventoryItem, Order, RiskAlert
-from django.utils import timezone
-from datetime import timedelta
-import json
+from core.models import Supplier, InventoryItem
 
 
 class ViewAuthTest(TestCase):
@@ -37,9 +34,9 @@ class ViewAuthTest(TestCase):
         self.assertEqual(res.status_code, 200)
 
     def test_products_search(self):
-        supplier = Supplier.objects.create(name='S', country='IN', contact_email='a@b.com',
+        supplier = Supplier.objects.create(owner=self.user, name='S', country='IN', contact_email='a@b.com',
                                            lead_time_days=7, on_time_delivery_rate=0.9, average_delay_days=0.5)
-        InventoryItem.objects.create(name='Special Widget', sku='SPW-001', category='component',
+        InventoryItem.objects.create(owner=self.user, name='Special Widget', sku='SPW-001', category='component',
                                      current_stock=100, reorder_point=20, unit_cost=5.0, supplier=supplier)
         self.client.login(username='testuser', password='password123')
         res = self.client.get(reverse('products') + '?q=Special')

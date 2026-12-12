@@ -1,0 +1,16 @@
+.env*
+.venv
+.review
+.git
+.github
+.ruff_cache
+db.sqlite3
+*.sqlite3
+*.pyc
+**/__pycache__
+core/ml_models
+comparison
+staticfiles
+core/tests
+Start ChainSight.cmd
+images

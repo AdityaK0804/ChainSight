@@ -1,0 +1,19 @@
+{% extends 'dashboard/list.html' %}
+{% block page_title %}Orders{% endblock %}
+{% block heading %}Orders{% endblock %}
+{% block summary %}
+<nav class="order-tabs" aria-label="Order queues">
+  <a href="{% url 'orders' %}" {% if not request.GET.status %}aria-current="page"{% endif %}>All orders <b>{{ counts.total }}</b></a>
+  <a href="?status=open" {% if request.GET.status == 'open' %}aria-current="page"{% endif %}>Open <b>{{ counts.open }}</b></a>
+  <a href="?status=late" {% if request.GET.status == 'late' %}aria-current="page"{% endif %}>Late <b>{{ counts.late }}</b></a>
+  <a href="?status=delivered" {% if request.GET.status == 'delivered' %}aria-current="page"{% endif %}>Delivered <b>{{ counts.delivered }}</b></a>
+</nav>
+{% endblock %}
+{% block filters %}
+{% if request.GET.product %}<input type="hidden" name="product" value="{{ request.GET.product }}"><span>Selected product</span>{% endif %}
+{% if request.GET.due %}<input type="hidden" name="due" value="{{ request.GET.due }}"><span>Due {{ request.GET.due }}</span>{% endif %}
+<select name="status" aria-label="Status"><option value="">All statuses</option><option value="open" {% if request.GET.status == 'open' %}selected{% endif %}>Open orders</option>
+<option value="late" {% if request.GET.status == 'late' %}selected{% endif %}>Delayed or overdue</option>
+{% for value, text in statuses %}<option value="{{ value }}" {% if request.GET.status == value %}selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+{% endblock %}
+{% block results %}{% include 'dashboard/order_table.html' with records=page_obj receiving=True %}{% endblock %}

@@ -1,7 +1,7 @@
 from django.test import TestCase
 from django.utils import timezone
 from datetime import timedelta
-from core.models import Supplier, InventoryItem, Order, RiskAlert
+from core.models import Supplier, InventoryItem, Order
 
 
 class SupplierRiskLevelTest(TestCase):
@@ -52,23 +52,23 @@ class OrderPropertiesTest(TestCase):
     def test_total_value(self):
         order = Order(quantity=10, unit_price=5.00, supplier=self.supplier,
                       item=self.item, order_number='PO-001',
-                      expected_delivery=timezone.now().date() + timedelta(days=7))
+                      expected_delivery=timezone.localdate() + timedelta(days=7))
         self.assertEqual(float(order.total_value), 50.0)
 
     def test_is_overdue_true(self):
         order = Order(supplier=self.supplier, item=self.item, order_number='PO-002',
                       quantity=1, unit_price=1.0, status='in_transit',
-                      expected_delivery=timezone.now().date() - timedelta(days=3))
+                      expected_delivery=timezone.localdate() - timedelta(days=3))
         self.assertTrue(order.is_overdue)
 
     def test_is_overdue_false_if_delivered(self):
         order = Order(supplier=self.supplier, item=self.item, order_number='PO-003',
                       quantity=1, unit_price=1.0, status='delivered',
-                      expected_delivery=timezone.now().date() - timedelta(days=3))
+                      expected_delivery=timezone.localdate() - timedelta(days=3))
         self.assertFalse(order.is_overdue)
 
     def test_delay_days_overdue(self):
         order = Order(supplier=self.supplier, item=self.item, order_number='PO-004',
                       quantity=1, unit_price=1.0, status='in_transit',
-                      expected_delivery=timezone.now().date() - timedelta(days=5))
+                      expected_delivery=timezone.localdate() - timedelta(days=5))
         self.assertEqual(order.delay_days, 5)

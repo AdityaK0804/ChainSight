@@ -2,8 +2,10 @@ services:
   - type: web
     name: chainsight
     runtime: python
-    plan: free
-    buildCommand: "./build.sh"
+    plan: starter
+    healthCheckPath: /health/
+    preDeployCommand: python manage.py migrate --noinput
+    buildCommand: "bash build.sh"
     startCommand: gunicorn chainsight.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120
     envVars:
       - key: PYTHON_VERSION
@@ -12,6 +14,14 @@ services:
         value: "False"
       - key: DJANGO_SECRET_KEY
         generateValue: true
+      - key: EMAIL_HOST
+        sync: false
+      - key: EMAIL_HOST_USER
+        sync: false
+      - key: EMAIL_HOST_PASSWORD
+        sync: false
+      - key: DEFAULT_FROM_EMAIL
+        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: chainsight-db
@@ -19,6 +29,6 @@ services:
 
 databases:
   - name: chainsight-db
-    plan: free
+    plan: basic-256mb
     databaseName: chainsight
     user: chainsight
