@@ -1,1 +1,0 @@
-# chainsight project config

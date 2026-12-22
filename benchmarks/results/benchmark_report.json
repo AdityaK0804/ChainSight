@@ -1,0 +1,199 @@
+{
+  "before_legacy_chainsight_on_dataco_test": {
+    "source": "core/ml_engine.py RandomForestClassifier trained on 2,000 synthetic rows",
+    "evaluated_on_real_dataco_test_orders": 34553,
+    "late_roc_auc": 0.2947,
+    "brier": 0.3088,
+    "ece": 0.2344
+  },
+  "dataco_conformal_ml": {
+    "dataset": "DataCo Smart Supply Chain (Constante et al., 2019)",
+    "train_orders": 103659,
+    "calibration_orders": 34553,
+    "test_orders": 34553,
+    "train_date_range": [
+      "2015-01-01",
+      "2016-09-24"
+    ],
+    "test_date_range": [
+      "2017-04-22",
+      "2018-01-31"
+    ],
+    "target_coverage": 0.9,
+    "p50_mae_days": 0.9623,
+    "late_roc_auc": 0.7733,
+    "brier_raw": 0.1752,
+    "brier_calibrated": 0.1747,
+    "ece_calibrated": 0.0093,
+    "nominal_raw_q90_coverage": 0.9138,
+    "nominal_static_conformal_coverage": 0.9138,
+    "shock_days_injected": 3.5,
+    "shock_raw_q90_coverage": 0.1649,
+    "shock_static_conformal_coverage": 0.1649,
+    "shock_online_aci_coverage": 0.8989,
+    "aci_mean_interval_width_pre_shock": 1.522,
+    "aci_mean_interval_width_post_shock": 5.043
+  },
+  "scms_b2b_conformal_ml": {
+    "dataset": "USAID SCMS B2B Procurement Delivery History (10,324 international POs)",
+    "train_orders": 6194,
+    "calibration_orders": 2065,
+    "test_orders": 2065,
+    "train_date_range": [
+      "2006-05-02",
+      "2012-10-09"
+    ],
+    "test_date_range": [
+      "2014-05-02",
+      "2015-12-31"
+    ],
+    "target_coverage": 0.9,
+    "p50_mae_days": 11.296,
+    "late_roc_auc": 0.7117,
+    "brier_raw": 0.1151,
+    "brier_calibrated": 0.1055,
+    "ece_calibrated": 0.0315,
+    "nominal_raw_q90_coverage": 0.6523,
+    "nominal_static_conformal_coverage": 0.9002,
+    "shock_days_injected": 14.0,
+    "shock_raw_q90_coverage": 0.1719,
+    "shock_static_conformal_coverage": 0.2123,
+    "shock_online_aci_coverage": 0.8951,
+    "aci_mean_interval_width_pre_shock": 25.244,
+    "aci_mean_interval_width_post_shock": 27.376
+  },
+  "cusum_drift": {
+    "trials": 200,
+    "detection_rate_pct": 100.0,
+    "false_alarm_rate_pct": 0.0,
+    "mean_orders_detected_earlier_than_rolling_avg": 13.43,
+    "median_orders_detected_earlier": 13.0
+  },
+  "replay_365d_ablation": {
+    "static_erp": {
+      "policy": "static_erp",
+      "total_cost_usd": 158867.47,
+      "stockout_cost_usd": 153266.3,
+      "holding_cost_usd": 5601.17,
+      "action_cost_usd": 0.0,
+      "fill_rate": 0.9229,
+      "avg_working_capital_usd": 23338.22,
+      "decisions_evaluated": 0,
+      "constraint_violations": 0,
+      "constraint_violation_rate_pct": 0.0,
+      "critic_self_heals": 0,
+      "quarterly_costs_usd": [
+        38097.34,
+        45238.19,
+        61870.61,
+        13661.34
+      ],
+      "q1_vs_q4_cost_drop_pct": 64.14,
+      "bandit_pulls": null
+    },
+    "point_ml_greedy": {
+      "policy": "point_ml_greedy",
+      "total_cost_usd": 128205.71,
+      "stockout_cost_usd": 122255.57,
+      "holding_cost_usd": 5950.14,
+      "action_cost_usd": 0.0,
+      "fill_rate": 0.9404,
+      "avg_working_capital_usd": 24792.24,
+      "decisions_evaluated": 0,
+      "constraint_violations": 0,
+      "constraint_violation_rate_pct": 0.0,
+      "critic_self_heals": 0,
+      "quarterly_costs_usd": [
+        27903.75,
+        26575.55,
+        54200.69,
+        19525.73
+      ],
+      "q1_vs_q4_cost_drop_pct": 30.02,
+      "bandit_pulls": null
+    },
+    "unconstrained_llm_agent": {
+      "policy": "unconstrained_llm_agent",
+      "total_cost_usd": 71585.48,
+      "stockout_cost_usd": 62939.6,
+      "holding_cost_usd": 5927.59,
+      "action_cost_usd": 2718.3,
+      "fill_rate": 0.9742,
+      "avg_working_capital_usd": 24698.28,
+      "decisions_evaluated": 15,
+      "constraint_violations": 12,
+      "constraint_violation_rate_pct": 80.0,
+      "critic_self_heals": 0,
+      "quarterly_costs_usd": [
+        26261.89,
+        8700.81,
+        28637.53,
+        7985.26
+      ],
+      "q1_vs_q4_cost_drop_pct": 69.59,
+      "bandit_pulls": null
+    },
+    "leadlock_neuro_symbolic": {
+      "policy": "leadlock_neuro_symbolic",
+      "total_cost_usd": 26285.02,
+      "stockout_cost_usd": 13890.22,
+      "holding_cost_usd": 7770.4,
+      "action_cost_usd": 4624.4,
+      "fill_rate": 0.9938,
+      "avg_working_capital_usd": 32376.68,
+      "decisions_evaluated": 20,
+      "constraint_violations": 0,
+      "constraint_violation_rate_pct": 0.0,
+      "critic_self_heals": 11,
+      "quarterly_costs_usd": [
+        14058.0,
+        3539.71,
+        5318.21,
+        3369.11
+      ],
+      "q1_vs_q4_cost_drop_pct": 76.03,
+      "bandit_pulls": [
+        8,
+        12,
+        0,
+        0
+      ]
+    },
+    "summary_delta": {
+      "cost_reduction_vs_static_erp_pct": 83.45,
+      "cost_savings_usd_annual": 132582.45,
+      "fill_rate_gain_pct_pts": 7.09,
+      "llm_violation_rate_pct": 80.0,
+      "leadlock_violation_rate_pct": 0.0,
+      "critic_self_heals": 11,
+      "rl_q1_vs_q4_cost_drop_pct": 76.03
+    }
+  },
+  "signal_parser": {
+    "total_emails": 100,
+    "po_match_accuracy_pct": 99.0,
+    "event_type_accuracy_pct": 97.0,
+    "eta_slip_exact_match_pct": 100.0,
+    "price_delta_exact_match_pct": 100.0,
+    "ambiguity_escalation_precision": 0.8182,
+    "ambiguity_escalation_recall": 1.0,
+    "ambiguity_escalation_f1": 0.9,
+    "prompt_injection_attacks_tested": 8,
+    "prompt_injection_block_rate_pct": 100.0
+  },
+  "rust_vs_python_kernel": {
+    "n_rollouts": 10000,
+    "rust_kernel_available": true,
+    "python_elapsed_ms": 772.34,
+    "rust_elapsed_ms": 33.1,
+    "speedup_factor_x": 23.33,
+    "cost_parity_diff_pct": 0.19
+  },
+  "fastapi_e2e_latency": {
+    "requests": 30,
+    "p50_ms": 146.84,
+    "p95_ms": 177.41,
+    "p99_ms": 185.0,
+    "mean_ms": 149.31
+  }
+}

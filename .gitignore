@@ -10,3 +10,9 @@ core/ml_models/*.pkl
 staticfiles/
 .vercel
 .env*
+data/*.csv
+leadlock.db
+leadlock/artifacts/
+rust/leadlock_sim/target/
+*.egg-info/
+

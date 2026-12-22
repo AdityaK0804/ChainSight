@@ -1,0 +1,17 @@
+[package]
+name = "leadlock_sim"
+version = "0.1.0"
+edition = "2021"
+description = "Native Rust PyO3 Monte Carlo Stress-Test Critic and 365-day Supply-Chain Replay Kernel for Leadlock"
+
+[lib]
+name = "leadlock_sim"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.23", features = ["extension-module"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
