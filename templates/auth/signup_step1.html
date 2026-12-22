@@ -1,7 +1,0 @@
-{% extends 'auth/shell.html' %}
-{% block title %}Create an account · ChainSight{% endblock %}
-{% block card %}
-<small>Step 1 of 2</small><h1>Create an account</h1><p>Use at least eight characters for your password.</p>
-<form method="post">{% csrf_token %}{% include 'fields.html' %}<button class="btn primary">Continue {% icon 'arrow-right' %}</button></form>
-<p>Already have an account? <a href="{% url 'account_login' %}">Log in</a></p>
-{% endblock %}

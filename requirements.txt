@@ -1,34 +1,22 @@
-# ChainSight production dependencies (Python 3.11)
-# Django core
-Django==5.2.20
-asgiref==3.13.0
-sqlparse==0.6.1
+# Leadlock Stack B Dependencies (FastAPI + Neuro-Symbolic ML/OR + Rust PyO3)
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+sqlalchemy>=2.0.35
+pydantic>=2.9.0
+pydantic-settings>=2.5.0
+httpx>=0.27.0
+numpy>=2.0.0
+scipy>=1.14.0
+scikit-learn>=1.5.0
+lightgbm>=4.5.0
+psycopg2-binary>=2.9.10
+python-dotenv>=1.0.1
+PyJWT[crypto]>=2.9.0
+pypdf>=5.0.0
 
-# REST API and auth
-djangorestframework==3.18.3
-django-allauth==65.23.1
-django-cors-headers==4.9.0
 
-# Production server and static files
-gunicorn==27.0.1
-whitenoise==6.12.0
 
-# Config and database (Render / PostgreSQL)
-python-dotenv==1.2.4
-dj-database-url==3.1.2
-psycopg2-binary==2.9.13
-
-# OAuth (Google / Microsoft via allauth)
-requests==2.34.2
-PyJWT==2.15.1
-cryptography==51.0.1
-
-# ML risk engine (core/ml_engine.py)
-numpy==2.2.5
-scipy==1.16.2
-scikit-learn==1.7.2
-joblib==1.5.2
-threadpoolctl==3.6.0
-
-# Time zones on Windows
-tzdata==2026.6
+# Dev, Benchmarks & Rust PyO3 build
+pytest>=8.3.0
+pytest-asyncio>=0.24.0
+maturin>=1.7.0
