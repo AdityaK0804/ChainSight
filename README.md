@@ -2,7 +2,45 @@
 
 **Leakage-Controlled, Constraint-Safe Neuro-Symbolic Supply-Chain Decision Engine** (`FastAPI` · `Rust / PyO3` · `LightGBM + Delayed-Label Online ACI` · `SciPy HiGHS MILP` · `Durable Outbox` · `LinUCB RL`)
 
-Leadlock is an API-first **Promise-to-Receipt Decision Layer** that sits on top of existing ERPs (**Zoho Inventory, Odoo, Cin7, SAP** via REST/HMAC webhooks) or runs standalone via **CSV + SQLite/PostgreSQL**. It converts unstructured supplier delay emails and PDF packing slips into contract-verified recovery actions (warehouse transfers, backup split-POs, freight expedites) backed by point-in-time forecasting, exact MILP optimization, Common Random Number (CRN) Monte Carlo risk checks, and transactional outbox execution.
+Leadlock is an API-first **Promise-to-Receipt Decision Layer** that sits on top of existing ERPs (**Zoho Inventory, Odoo, Cin7, SAP** via REST/HMAC webhooks) or runs standalone via **CSV + SQLite/PostgreSQL**. It turns unstructured supplier delay emails and PDF packing slips into contract-verified recovery actions (warehouse transfers, backup split-POs, freight expedites) backed by point-in-time forecasting, exact MILP optimization, Common Random Number (CRN) Monte Carlo risk checks, and transactional outbox execution.
+
+---
+
+## Why Leadlock Exists (The Promise-to-Receipt Blind Spot)
+
+Standard ERPs and inventory managers stop once a Purchase Order (PO) is created. When a supplier emails *"container delayed 2 weeks, shipping 40 of 100 now, unit price up from \$28 to \$30"*, ops teams scramble across spreadsheets—and generic LLM agents hallucinate unsafe transfers that drain donor warehouses or violate MOQs and budgets.
+
+Leadlock bridges this gap with a **Neuro-Symbolic architecture**:
+- **Neural / Statistical layer** reads messy supplier emails & PDFs (with prompt-injection protection), forecasts point-in-time delivery delay quantiles (`LightGBM` + Delayed-Label Online Adaptive Conformal Inference), detects supplier regime shifts (`Page's CUSUM`), and learns risk posture over time (`LinUCB` contextual bandit).
+- **Symbolic / Deterministic layer** solves exact recovery quantities (`SciPy HiGHS MILP`), stress-tests plans across 3 CRN demand/delay regimes in a compiled **GIL-free Rust `PyO3` Monte Carlo Critic** (`self-healing` donor reserves when risk breaches), enforces hard contracts + terminal `BLOCKED` guardrails, revalidates against fresh live state on human approval, and dispatches ERP writes through a lease-fenced **Durable Outbox** with immutable provenance traces.
+
+### Two Deployment Modes
+1. **Standalone Control Plane (SMBs without a heavy ERP)**: Bulk CSV sync (`/v1/connectors/sync/csv`) or direct REST CRUD on SQLite WAL / hosted PostgreSQL (e.g., Supabase / Neon), with built-in JWT or Dynamic.xyz Google/Social sign-in.
+2. **Pluggable ERP Decision Layer (Mid-Market teams on Zoho / Odoo / Cin7 / SAP)**: Real-time HMAC-SHA256 inbound webhooks (`/v1/webhooks/erp/{tenant_id}/{connector}`), scoped tenant API keys (`X-API-Key: ll_live_...`), Zoho Inventory sync (`zoho_sandbox` strictly isolated from `zoho_live`), and idempotent outbound action dispatch.
+
+---
+
+## Core Product Features & API Surface
+
+Start the API (`uvicorn api.main:app --workers 2 --port 8001`) and open interactive Swagger docs at `http://localhost:8001/docs`. Configure `LEADLOCK_CORS_ORIGINS` in `.env` (defaults to `http://localhost:3000,http://localhost:5173,http://127.0.0.1:3000`) for local frontend development.
+
+- **Authentication (3 methods → unified tenant context)**:
+  1. Built-in Email/Password `HS256` JWT (`Authorization: Bearer <token>`)
+  2. **Dynamic.xyz** Google/Social `RS256` JWKS JWT (`DYNAMIC_ENVIRONMENT_ID` or `DYNAMIC_JWKS_URL`)
+  3. Scoped Tenant API Keys (`X-API-Key: ll_live_...`, SHA-256 hashed at rest, plaintext shown once)
+- **RBAC Roles**: `viewer` (read-only) · `buyer` (ops CRUD, signals, approve/edit/reject/retry/rollback, receipts) · `owner` (policy guardrails, ERP connectors, team members, API keys, deletes).
+
+| Product Module | Key Endpoints | Roles | Capabilities |
+| :--- | :--- | :--- | :--- |
+| **System & Auth** | `GET /health` · `POST /v1/auth/signup` · `POST /v1/auth/login` · `GET /v1/auth/me` · `GET/POST /v1/auth/members` · `GET/POST/DELETE /v1/auth/api-keys` | Public / `owner` | Workspace provisioning, JWT + Dynamic.xyz JWKS, team RBAC, scoped API key lifecycle |
+| **Executive Dashboard** | `GET /v1/dashboard/summary` · `POST /v1/demo/seed` | `viewer+` / `buyer+` | Live KPIs, low-stock & blocked counts, master-data health score, CUSUM drift alerts, LinUCB RL stats, one-click demo workspace seeder |
+| **Inventory & Orders** | `GET/POST/PUT/DELETE /v1/suppliers`, `/v1/skus` · `GET/POST/PUT /v1/orders` | `viewer+` / `buyer+` / `owner` | Multi-warehouse balances, backup supplier MOQs/lead times, automatic frozen PIT forecast (`v1`) on PO creation |
+| **Inbox-to-Ledger Triage** | `GET /v1/signals` · `POST /v1/signals/email` · `POST /v1/signals/email-attachment` | `viewer+` / `buyer+` | Parse raw emails & base64 PDF/CSV/TXT attachments, detect PO/ETA slip/price delta/ambiguity/prompt-injection, version email rescores separately (`v2+`), run MILP + Rust Critic |
+| **Decision Queue & Trace** | `GET /v1/proposals` · `GET /v1/proposals/{id}/trace` · `POST /v1/proposals/{id}/decide` · `/retry-execution` · `/rollback` | `viewer+` / `buyer+` | Terminal `BLOCKED` non-approvable state, inline edit revalidation against fresh inventory/price, `409` price-drift re-confirmation, atomic lease-fenced outbox execution, retry/rollback, append-only provenance trace |
+| **Risk Radar & Graph** | `GET /v1/audit/master-data` · `GET /v1/graph/blast-radius` | `viewer+` | Master-data health audit (gates Tier-0 autonomy) + multi-echelon supplier/country blast-radius revenue-at-risk graph |
+| **Closed-Loop Learning** | `POST /v1/receipts/record` | `buyer+` | Idempotent partial/final receipt aggregation; updates Delayed Online ACI (against frozen `v1` order bound), timestamp-ordered CUSUM, and LinUCB bandit reward once per completed PO |
+| **Autonomy Policy** | `GET/PUT /v1/policy` | `viewer+` / `owner` | Configure Tier-0 auto-execute toggle, transfer cost/unit caps, min signal confidence, min data health score, and total budget cap |
+| **ERP Connectors** | `GET/PUT /v1/connectors/config` · `POST /v1/connectors/sync/csv` · `POST /v1/connectors/sync/zoho` · `POST /v1/webhooks/erp/{tenant_id}/{connector}` | `owner` / `buyer+` / HMAC | CSV bulk sync, isolated `zoho_sandbox` vs `zoho_live` pull, HMAC-SHA256 verified inbound webhooks (`purchase_order_upsert`, `stock_adjustment`, `purchase_receive`) |
 
 ---
 
@@ -25,7 +63,7 @@ flowchart TD
 
         SFore["services/forecasting.py (Offline Artifact + PIT Feature Builder)"]
         SDec["services/decisions.py (Orchestrator + Fresh-State Revalidation)"]
-        SExec["services/execution.py (Durable Outbox + Immutable Trace)"]
+        SExec["services/execution.py (Durable Outbox + Lease/Fencing + Trace)"]
         SFeed["services/feedback.py (Idempotent Partial-Receipt Aggregation)"]
         SConn["services/connectors.py (zoho_sandbox vs zoho_live Isolation)"]
     end
@@ -69,7 +107,7 @@ sequenceDiagram
     participant ERP as External ERP Connector
 
     Buyer->>API: POST /v1/signals/email
-    API->>Core: Parse -> PIT Forecast (persisted raw_q90, margin, bound) -> MILP + CRN Critic
+    API->>Core: Parse -> PIT Forecast (frozen v1 baseline / v2+ email rescore) -> MILP + CRN Critic
     Core-->>API: Plan + CriticVerdict (VERIFIED | SAFE_FALLBACK | NEEDS_REVIEW | BLOCKED)
     alt Critic/Contract BLOCKED
         API->>DB: Store terminal status="blocked" + immutable DecisionTrace
@@ -85,18 +123,47 @@ sequenceDiagram
             API-->>Buyer: 409 Conflict (ZERO external ERP writes)
         else Validated plan
             API->>DB: Enqueue unique (tenant_id, idempotency_key) rows in ll_execution_outbox
-            API->>ERP: Dispatch outbox actions (in_flight)
+            API->>ERP: Atomic lease-fenced claim (in_flight + lease_token) -> Dispatch
             alt Timeout / crash / ERP error
-                API->>DB: Outbox -> failed_retryable, Proposal -> execution_failed (never stranded in processing)
+                API->>DB: Outbox -> failed_retryable (or stale lease recovery), Proposal -> execution_failed
                 Buyer->>API: POST /v1/proposals/{id}/retry-execution (replays exact idempotency_key)
             else Confirmed ok=true
-                API->>DB: Outbox -> succeeded, mutate mirror balances, Proposal -> approved + DecisionTrace
+                API->>DB: Fenced finalize (succeeded + mirror_applied=true once), Proposal -> approved + Trace
             end
         end
     end
 ```
 
 **Proposal Lifecycle States**: `blocked` *(terminal non-approvable)* · `pending_approval` · `auto_executed` · `processing` *(CAS claim)* · `approved` *(confirmed outbox)* · `execution_failed` *(retryable)* · `rejected` · `rolling_back` · `rolled_back`.
+
+### Repository Structure
+
+```text
+├── api/
+│   ├── main.py                # FastAPI entrypoint, CORS, lifespan DB init/migrations
+│   ├── auth.py                # Built-in HS256 JWT, Dynamic.xyz RS256 JWKS, API keys, RBAC
+│   ├── database.py            # SQLite WAL / PostgreSQL engine + additive column migrations
+│   ├── models.py              # SQLAlchemy ORM models (Mirror, Outbox, ForecastVersion, Trace)
+│   ├── schemas.py             # Typed Pydantic v2 request/response contracts
+│   ├── routers/               # auth.py, inventory.py, decisions.py, connectors.py
+│   └── services/              # forecasting.py, decisions.py, execution.py, feedback.py, health.py, connectors.py
+├── leadlock/                  # Pure Python ML / OR engine (zero FastAPI / SQLAlchemy imports)
+│   ├── features.py            # Single typed OrderFeatureInput + train-fitted FeatureEncoder
+│   ├── data_loader.py         # Point-in-time event heap, group-disjoint splits, label embargo
+│   ├── forecast.py            # LightGBM quantile + isotonic + Delayed-Label Online ACI
+│   ├── optimizer.py           # SciPy HiGHS MILP + CRN 3-scenario self-healing Critic
+│   ├── policy.py              # Terminal BLOCKED gate, approval signature, per-action permissions
+│   ├── parser.py              # Deterministic NLP + PDF/CSV/TXT extractor + injection shield + LLM hook
+│   ├── drift.py               # Page's CUSUM drift detector
+│   ├── graph.py               # Multi-echelon supplier/country blast-radius graph
+│   ├── feedback.py            # Contextual LinUCB risk-posture bandit
+│   ├── simulator.py           # 7-policy, 5-seed controlled 365-day replay engine
+│   └── connectors/            # ERP connector interfaces (CSV, Zoho sandbox/live, generic webhook)
+├── rust/leadlock_sim/         # Native GIL-free Rust PyO3 Monte Carlo kernel
+├── benchmarks/                # Reproducible benchmark harness, email corpora, Grafana k6 scripts & JSON outputs
+├── scripts/                   # Offline model trainer, k6 runner, end-to-end demo trace
+└── tests/                     # 36 unit, leakage, critic, revalidation, outbox/lease/fencing, RBAC & webhook tests
+```
 
 ---
 
