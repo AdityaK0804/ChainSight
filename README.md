@@ -1,132 +1,205 @@
 # Leadlock
 
-**Verifiable Neuro-Symbolic Supply-Chain Decision Engine** (`FastAPI` · `Rust / PyO3` · `LightGBM + Conformal ACI` · `SciPy HiGHS MILP` · `LinUCB RL`)
+**Leakage-Controlled, Constraint-Safe Neuro-Symbolic Supply-Chain Decision Engine** (`FastAPI` · `Rust / PyO3` · `LightGBM + Delayed-Label Online ACI` · `SciPy HiGHS MILP` · `Durable Outbox` · `LinUCB RL`)
 
-Leadlock is an API-first **Promise-to-Receipt Decision Layer** that sits on top of existing ERPs (**Zoho Inventory, Odoo, Cin7, SAP** via REST/Webhooks) or runs standalone for small teams via **CSV + PostgreSQL/Supabase**.
-
-It solves the gap between **unstructured supplier reality** (messy delay emails, partial shipments, PDF packing slips, surprise price hikes) and **mathematically verified recovery execution** (warehouse rebalancing, backup split-POs, or expedited freight) — with **0.0% constraint violations** and **bounded human-in-the-loop guardrails**.
+Leadlock is an API-first **Promise-to-Receipt Decision Layer** that sits on top of existing ERPs (**Zoho Inventory, Odoo, Cin7, SAP** via REST/HMAC webhooks) or runs standalone via **CSV + SQLite/PostgreSQL**. It converts unstructured supplier delay emails and PDF packing slips into contract-verified recovery actions (warehouse transfers, backup split-POs, freight expedites) backed by point-in-time forecasting, exact MILP optimization, Common Random Number (CRN) Monte Carlo risk checks, and transactional outbox execution.
 
 ---
 
-## Architecture
+## Architecture & Failure-Path Design
 
-```text
-  Client ERP (Zoho / Odoo / SAP / CSV)       Unstructured Reality (Supplier Emails / PDFs)
-                   │                                                │
-                   ▼ REST / HMAC Webhooks                           ▼ POST /v1/signals/email(-attachment)
-  ┌────────────────────────────────────────────────────────────────────────────────────────┐
-  │                        LEADLOCK FASTAPI CONTROL PLANE (api/)                           │
-  │   Auth: Free Email/Password JWT · Dynamic.xyz Google RS256 JWKS · SHA-256 X-API-Key    │
-  │   RBAC: owner / buyer / viewer · Strict Tenant Isolation · Atomic CAS Double-Approve   │
-  ├────────────────────────────────────────────────────────────────────────────────────────┤
-  │  1. Neuro Perception  (leadlock/parser.py)    Gemini/OpenAI + Offline NLP + PDF +      │
-  │                                               Calendar Dates + Prompt-Injection Shield │
-  │  2. Neuro Uncertainty (leadlock/forecast.py)  LightGBM Quantile (180k DataCo + 10.3k   │
-  │                                               SCMS B2B) + Online Adaptive Conformal    │
-  │  3. Early Drift       (leadlock/drift.py)     Page's CUSUM + Master-Data Health Audit  │
-  │  4. Symbolic Graph    (leadlock/graph.py)     Country -> Supplier -> SKU -> WH (HHI)   │
-  │  5. Symbolic Solver   (leadlock/optimizer.py) SciPy HiGHS MILP (MOQ, Reserve, Budget)  │
-  │  6. Self-Heal Critic  (rust/leadlock_sim/)    Compiled Rust PyO3 (GIL-free) 3-Scenario │
-  │                                               Monte Carlo -> catches WH drain & fixes  │
-  │  7. Guardrail + RL    (policy.py/feedback.py) Tier-0 Auto vs Tier-1 Approve + Rollback │
-  │                                               + Closed-Loop LinUCB Contextual Bandit   │
-  └────────────────────────────────────────────────────────────────────────────────────────┘
+Leadlock is structured as a clean **modular monolith** keeping pure ML/OR logic (`leadlock/`) completely independent of FastAPI and SQLAlchemy (`api/routers/`, `api/services/`):
+
+### Component & Data Ownership Diagram
+
+```mermaid
+flowchart TD
+    ERP["External ERP (Zoho / Odoo / SAP / CSV)"]
+    Inbox["Supplier Emails & PDF Packing Slips"]
+
+    subgraph API["FastAPI Control Plane (api/)"]
+        RAuth["routers/auth.py (JWT, Dynamic.xyz JWKS, API Keys, RBAC)"]
+        RInv["routers/inventory.py (CRUD, Health Audit, Blast Radius, Policy)"]
+        RDec["routers/decisions.py (Signals, Proposals, Trace, Approve, Receipts)"]
+        RCon["routers/connectors.py (Config, CSV Sync, HMAC Webhooks)"]
+
+        SFore["services/forecasting.py (Offline Artifact + PIT Feature Builder)"]
+        SDec["services/decisions.py (Orchestrator + Fresh-State Revalidation)"]
+        SExec["services/execution.py (Durable Outbox + Immutable Trace)"]
+        SFeed["services/feedback.py (Idempotent Partial-Receipt Aggregation)"]
+        SConn["services/connectors.py (zoho_sandbox vs zoho_live Isolation)"]
+    end
+
+    subgraph Core["Pure ML / OR Engine (leadlock/ — Zero Web/ORM Deps)"]
+        Parser["parser.py (NLP + PDF + Dates + Injection Shield)"]
+        Feat["features.py (Single Typed OrderFeatureInput + FeatureEncoder)"]
+        Forecast["forecast.py (LightGBM Quantile + Isotonic + Delayed Online ACI)"]
+        Opt["optimizer.py (HiGHS MILP + CRN 3-Scenario Critic + Safe Fallback)"]
+        Rust["rust/leadlock_sim (Compiled GIL-Free Rust PyO3 Monte Carlo)"]
+        Policy["policy.py (Terminal BLOCKED + Per-Action Permission Matrix)"]
+        Drift["drift.py & feedback.py (Ordered CUSUM + LinUCB Bandit)"]
+    end
+
+    DB[("SQLite WAL / PostgreSQL\nMirror · ll_execution_outbox · ll_decision_traces")]
+
+    Inbox --> RDec
+    ERP <--> RCon
+    RDec --> SDec
+    RDec --> SFeed
+    RCon --> SFeed
+    SDec --> Parser
+    SDec --> SFore --> Feat --> Forecast
+    SDec --> Opt --> Rust
+    SDec --> Policy
+    SDec --> SExec --> SConn --> ERP
+    SFeed --> Drift
+    SExec --> DB
+    SFore --> DB
+    SFeed --> DB
 ```
 
----
+### Decision, Revalidation, Outbox & Failure-Path Sequence
 
-## Verified Local Benchmarks
+```mermaid
+sequenceDiagram
+    participant Buyer
+    participant API as FastAPI (decisions.py)
+    participant Core as MILP + CRN Critic + Policy
+    participant DB as SQL DB (Proposals · Outbox · Trace)
+    participant ERP as External ERP Connector
 
-Every number below is locally reproducible via `.venv/bin/python -m benchmarks.run_all` and `k6 run benchmarks/k6_load_test.js`.
+    Buyer->>API: POST /v1/signals/email
+    API->>Core: Parse -> PIT Forecast (persisted raw_q90, margin, bound) -> MILP + CRN Critic
+    Core-->>API: Plan + CriticVerdict (VERIFIED | SAFE_FALLBACK | NEEDS_REVIEW | BLOCKED)
+    alt Critic/Contract BLOCKED
+        API->>DB: Store terminal status="blocked" + immutable DecisionTrace
+        API-->>Buyer: 200 (status="blocked", can_approve=false, zero ERP writes)
+    else TIER_1_APPROVAL or TIER_0_AUTO
+        API->>DB: Persist Proposal (plan_version=1, approval_signature) + DecisionTrace
+        Buyer->>API: POST /v1/proposals/{id}/decide (optional edits + version/signature)
+        API->>DB: Reject if status="blocked" (HTTP 409, zero ERP writes)
+        API->>DB: Atomic CAS claim (pending_approval -> processing)
+        API->>Core: Reconstruct fresh MitigationRequest + Revalidate edits/inventory/price
+        alt Invalid edit / stale inventory / unconfirmed price change
+            API->>DB: Revert claim (bump plan_version on price drift) + DecisionTrace
+            API-->>Buyer: 409 Conflict (ZERO external ERP writes)
+        else Validated plan
+            API->>DB: Enqueue unique (tenant_id, idempotency_key) rows in ll_execution_outbox
+            API->>ERP: Dispatch outbox actions (in_flight)
+            alt Timeout / crash / ERP error
+                API->>DB: Outbox -> failed_retryable, Proposal -> execution_failed (never stranded in processing)
+                Buyer->>API: POST /v1/proposals/{id}/retry-execution (replays exact idempotency_key)
+            else Confirmed ok=true
+                API->>DB: Outbox -> succeeded, mutate mirror balances, Proposal -> approved + DecisionTrace
+            end
+        end
+    end
+```
 
-### 1. Before vs. After (Legacy ChainSight Synthetic RF vs. Leadlock on 34,553 Real Out-of-Time DataCo Orders)
-
-| Metric (Evaluated on 34,553 Real 2017–2018 Orders) | Before · Old ChainSight | After · Leadlock | Delta |
-| --- | ---: | ---: | ---: |
-| Late-Delivery ROC-AUC | `0.2947` | **`0.7733`** | **`+0.4786`** |
-| Brier Score *(lower is better)* | `0.3088` | **`0.1747`** | **`-43.4%`** |
-| Expected Calibration Error (ECE) | `23.44%` | **`0.93%`** | **`-96.0%`** |
-
-### 2. Cross-Dataset Real-World Conformal Validation (Zero Leakage, Strict Chronological Splits)
-
-| Dataset | Valid Orders (Train / Cal / Test) | Out-of-Time MAE / AUC | Nominal Coverage (Raw Q90 → Split CP) | Shock Injected | Coverage Under Shock (Static CP → Online ACI) |
-| --- | --- | --- | --- | --- | --- |
-| **DataCo Global Supply Chain** (2015–2018) | `172,765` (`103,659 / 34,553 / 34,553`) | `0.962d` / `0.7733` | `91.38% → 91.38%` | `+3.5 days` | `16.49%` → **`89.89%`** |
-| **USAID SCMS B2B Procurement** (2006–2015, 43 countries) | `10,324` (`6,194 / 2,065 / 2,065`) | `11.30d` / `0.7117` | `65.23%` → **`90.02%`** | `+14.0 days` | `21.23%` → **`89.51%`** |
-
-- **Page's CUSUM Drift Early Warning** (`200` trials, `+2.5d` hidden supplier slowdown): **`100.0%`** detection, **`0.0%`** false alarms, detected **`13.43` orders earlier** (median `13.0`) than a 20-order rolling average.
-
-### 3. 365-Day Multi-SKU Supply-Chain Replay & 4-Way Ablation
-
-Driven by empirical DataCo delay distributions + Q2/Q3 `+4d` port shock + messy supplier delay emails across 8 SKUs & 2 warehouses:
-
-| Policy | Annual Total Cost | Fill Rate | Constraint Violations | Critic Self-Heals |
-| --- | ---: | ---: | ---: | ---: |
-| 1. Static ERP `(s, Q)` | `$158,867` | `92.29%` | `0.0%` | `0` |
-| 2. Point-ML + Greedy | `$128,206` | `94.04%` | `0.0%` | `0` |
-| 3. Unconstrained LLM-Style Agent | `$71,585` | `97.42%` | **`80.0%`** (`12/15`) | `0` |
-| **4. Leadlock (Neuro-Symbolic + Critic + RL)** | **`$26,285`** (**`-83.45%`**) | **`99.38%`** (`+7.09 pts`) | **`0.0%`** | **`11`** |
-
-- **Closed-Loop LinUCB RL Learning Curve**: Q1 cost `$14,058` → Q4 cost `$3,369` (**`-76.03%`**).
-
-### 4. Inbox-to-Ledger Signal Parser (100 Diverse & Adversarial Emails)
-
-Evaluated across 100 emails (relative/typo delays, calendar dates, partial shipments, price hikes, cancellations, confirmations, ambiguous hedges, and 8 adversarial prompt-injection attacks):
-- **PO Match Accuracy**: **`99.0%`** · **Event Type Accuracy**: **`97.0%`**
-- **ETA Slip Exact Match**: **`100.0%`** · **Price Delta Exact Match**: **`100.0%`**
-- **Ambiguity Escalation Recall**: **`100.0%`** (`F1 = 0.9000`)
-- **Prompt-Injection Block Rate**: **`100.0%`** (`8/8` blocked & routed to human review at confidence `<= 0.30`)
-
-### 5. Systems, Compiled Rust (`PyO3`), & Live Grafana k6 Load-Test Optimization
-
-- **Rust `PyO3` Monte Carlo Kernel** (`10,000` rollouts): Pure Python **`772.34 ms`** → Compiled Rust **`33.10 ms`** (**`23.33×` speedup**, `0.19%` statistical cost parity).
-- **5,000-Row Bulk CSV Sync** (unified zero & non-zero rows): **`0.333 seconds`** (vs. `4.83s` legacy Django — **`14.5×` faster**).
-- **Atomic Double-Approve Concurrency Test**: 8 simultaneous threads clicking Approve on the same millisecond → strictly **1** Zoho PO created, **7** clean idempotent replays, **0** errors.
-- **Live Grafana k6 Load Test (`benchmarks/k6_load_test.js`, 12 concurrent VUs, 75% reads / 25% full Neuro-Symbolic + 9k Rust Critic pipeline)**:
-
-| Grafana k6 Iteration | Throughput | Read Latency (`p50 / p95`) | Decision Pipeline (`p50 / p95`) | Error Rate |
-| --- | ---: | ---: | ---: | ---: |
-| 1. Initial Baseline (event-loop blocked, GIL held, write per read) | `21.2 req/s` | `289.0 ms / 674.7 ms` | `428.1 ms / 830.6 ms` | `0.00%` |
-| 2. + Rust `py.allow_threads` + `asyncio.to_thread` + threadpool reads | `32.7 req/s` | `129.3 ms / 440.9 ms` | `284.1 ms / 491.4 ms` | `0.00%` |
-| **3. + Throttled API-Key `last_used_at` writes + 2 Uvicorn workers** | **`48.3 req/s` (`2.28×`)** | **`43.7 ms / 171.4 ms` (`-74.6%`)** | **`261.8 ms / 403.3 ms` (`-51.4%`)** | **`0.00%` (`939/939` checks)** |
+**Proposal Lifecycle States**: `blocked` *(terminal non-approvable)* · `pending_approval` · `auto_executed` · `processing` *(CAS claim)* · `approved` *(confirmed outbox)* · `execution_failed` *(retryable)* · `rejected` · `rolling_back` · `rolled_back`.
 
 ---
 
-## Quick Start & Local Verification
+## Reproducible Benchmarks (Freshly Generated — Zero Hardcoded Metrics)
+
+All results below are generated directly from [benchmarks/results/benchmark_report.json](benchmarks/results/benchmark_report.json) and [benchmarks/results/k6_comparison.json](benchmarks/results/k6_comparison.json) (`Python 3.12.16`, `4 vCPU Linux x86_64`, `global_seed=42`, `ablation_seeds=[2026..2030]`).
+
+### 1. Point-in-Time Prospective Forecasting (Group-Disjoint Splits + Label Embargo)
+
+- **Zero leakage controls**: Event-driven min-heap history from completed orders strictly before `order_ts` (`outcome_ts < order_ts`), zero sibling-line leakage within an `Order ID`/`PO`, strict group-disjoint chronological splits, label embargo (`outcome_ts >= split_cutoff_ts` excluded from train/cal), invalid/inverted timestamps quarantined (never defaulted to a synthetic date), single typed `OrderFeatureInput` + train-fitted `FeatureEncoder` (`v2.0-pit-12`).
+- **DataCo SHA-256**: `fa6d022ed437...8480aa6` (`103,095` train / `33,974` cal / `34,552` test line items; `34,385 / 11,290 / 16,839` distinct orders; `565` train & `579` cal rows embargoed; `7,754` canceled/fraud quarantined).
+- **USAID SCMS SHA-256**: `918b992dd3e8...8c6a8673` (`2,585` train / `636` cal / `915` test line items; `1,748 / 373 / 292` distinct vendor POs; `174` train & `277` cal embargoed; `5,737` quarantined — `5,404` RDC stock draws without vendor PO date, `328` missing PO date, `5` inverted dates).
+
+| Dataset & Model *(Evaluated on Identical Held-Out PIT Split)* | Test Line Items (Distinct Orders) | P50 MAE (d) | ROC-AUC | PR-AUC | Brier | ECE | Nominal Cov |
+| :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **DataCo** · PIT Historical Rate / MA Baseline | `34,552` (`16,839`) | `0.9846` | `0.7416` | `0.8348` | `0.1883` | `0.0060` | `91.08%` |
+| **DataCo** · RandomForest *(same PIT features)* | `34,552` (`16,839`) | `0.9999` | `0.7379` | `0.8330` | `0.1900` | `0.0248` | `95.57%` |
+| **DataCo** · Leadlock Conformal LightGBM *(line / order)* | `34,552` (`16,839`) | `0.9837` / `0.9873` | `0.7334` / `0.7330` | `0.7719` / `0.7748` | `0.1899` | `0.0102` | `96.21%` |
+| **SCMS B2B** · PIT Historical Rate / MA Baseline | `915` (`292`) | `2.1607` | `0.5105` | `0.0312` | `0.0309` | `0.0840` | `98.58%` |
+| **SCMS B2B** · RandomForest *(same PIT features)* | `915` (`292`) | `2.4540` | `0.4512` | `0.0896` | `0.0234` | `0.0375` | `93.44%` |
+| **SCMS B2B** · Leadlock Conformal LightGBM *(line / order)* | `915` (`292`) | `0.2209` / `0.2171` | `0.5290` / `0.7183` | `0.0470` / `0.0865` | `0.0209` | `0.0028` | `90.27%` |
+
+**Delayed-Label Online ACI Shock Replay** *(outcomes enter ACI strictly at shifted `outcome_ts`, NOT immediately at order placement)*:
+
+| Dataset (Shock Injected) | Static CP Under Shock | Delayed ACI Overall Post-Shock | Delayed ACI Post-Adaptation | Adaptation Lag | Width Pre → Post |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| **DataCo** (`+3.5d`) | `15.61%` | `82.53%` *(order `83.78%`)* | **`85.70%`** | `6.61d` (`373` orders) | `1.44d → 4.79d` |
+| **USAID SCMS** (`+14.0d`) | `2.91%` | `68.67%` *(order `60.83%`)* | **`98.61%`** | `124.0d` (`145` orders) | `1.12d → 14.14d` |
+
+- **Page's CUSUM Drift Early Warning** (`200` controlled trials, `+2.5d` step shift): **`100.0%`** detection, **`0.0%`** false alarms, **`13.43`** orders earlier (median `13.0`) than a 20-order rolling average.
+
+### 2. Controlled 7-Policy Multi-Seed 365-Day Replay Ablation (`5` Seeds: `2026..2030`)
+
+*Disclaimer: Simulated ablation pairing empirical DataCo delay pools with synthetic SKU margins and injected disruption emails — not live customer ROI. `unconstrained_heuristic_agent` is a scripted heuristic, not a live LLM.*
+
+| Policy | Median Total Cost (`min–max`) | Stockout / Holding / Action *(median)* | Avg Working Cap | Median Fill Rate | Executed / Rejected / Hold *(5 seeds)* | Violations (Denom) | Self-Heals |
+| :--- | ---: | ---: | ---: | ---: | :---: | :---: | ---: |
+| 1. `static_erp` | `$211,856` (`$186k–$251k`) | `$206.5k / $5.4k / $0` | `$22,432` | `91.19%` | `0 / 0 / 132` | `0 / 0` (`0.0%`) | `0` |
+| 2. `tuned_rop_baseline` | `$143,390` (`$95k–$156k`) | `$137.5k / $6.0k / $0` | `$24,945` | `94.74%` | `0 / 0 / 109` | `0 / 0` (`0.0%`) | `0` |
+| 3. `point_ml_greedy` | `$142,635` (`$125k–$153k`) | `$136.6k / $6.0k / $0` | `$24,899` | `93.94%` | `0 / 0 / 117` | `0 / 0` (`0.0%`) | `0` |
+| 4. `unconstrained_heuristic_agent` | `$93,558` (`$76k–$107k`) | `$83.5k / $5.8k / $4.1k` | `$24,139` | `96.29%` | `14 / 95 / 0` | **`95 / 109` (`87.16%`)** | `0` |
+| 5. `conformal_milp_no_critic` | `$33,083` (`$32k–$40k`) | `$20.1k / $8.0k / $4.8k` | `$33,399` | `99.34%` | `100 / 0 / 0` | `0 / 100` (`0.0%`) | `0` |
+| 6. `leadlock_fixed_balanced_arm` *(RL control)* | `$30,969` (`$25k–$32k`) | `$15.8k / $8.1k / $5.8k` | `$33,794` | `99.45%` | `103 / 0 / 1` | `0 / 104` (`0.0%`) | `56` |
+| **7. `leadlock_learned_bandit`** | **`$28,569`** (`$24k–$30k`) | `$14.7k / $7.9k / $4.2k` | `$32,933` | **`99.45%`** | `99 / 0 / 0` | **`0 / 99` (`0.0%`)** | `45` |
+
+- **Controlled deltas**: Critic vs. MILP-no-Critic = **`-6.39%`** cost; Learned LinUCB Bandit vs. Fixed Balanced Arm control = **`-7.75%`** cost (quarterly Q1→Q4 shifts are caused by the injected Q2/Q3 shock schedule and are **not** attributed to RL).
+
+### 3. Deterministic Offline NLP Parser (Curated 100 + Independent Unseen 40 Holdout)
+
+*Mode: `deterministic_offline_nlp_only` (`live_llm_evaluated: false`).*
+
+| Corpus | PO Match | Event Acc | ETA Slip Exact | Price Delta Exact | Ambiguity Esc F1 | Injection Block Rate | Per-Class F1 (`6` classes) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Curated `100` emails | `100.0%` | `100.0%` | `100.0%` | `100.0%` | `1.000` | `100.0%` (`8/8`) | `1.000` across all 6 |
+| Independent unseen `40` holdout | `100.0%` | `100.0%` | `100.0%` | `100.0%` | `1.000` | `100.0%` (`5/5`) | `1.000` across all 6 |
+
+*(Note: Initial pass on the unseen 40 holdout uncovered two genuine bugs — 5-digit `PO-88412` regex truncation and `"no delay"` disqualifying confirmations — both fixed in [leadlock/parser.py](leadlock/parser.py).)*
+
+### 4. Rust `PyO3` Parity & Live Grafana k6 Load Test
+
+- **Compiled Rust `PyO3` vs. Pure Python** (`3` scenarios × `5` repeats = `15` paired runs, `10,000` rollouts each, matched seeds):
+  - Python median **`603.68 ms`** (`mean 596.29 ± 75.86 ms`) → Rust median **`25.91 ms`** (`mean 25.33 ± 3.48 ms`)
+  - Speedup: **`23.38×` median** (`range 23.20×–24.22×`), mean cost parity **`0.168%`** (`max 0.422%`), max stockout probability diff **`0.0009`**.
+- **Grafana k6 Load Test** (`k6 v2.4.0`, `4 vCPU Linux`, `ramping-vus` up to `12` VUs, 75% reads / 25% full Neuro-Symbolic + 9k Rust Critic pipeline; SQLite WAL):
+
+| Profile | Throughput | Read Latency (`p50 / p95`) | Decision Pipeline (`p50 / p95`) | Error Rate | Threshold Status (`read p95<150ms`, `dec p95<600ms`, `err<1%`) |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| Baseline (`1` worker) | `29.64 req/s` | `114.83 ms / 651.34 ms` | `327.49 ms / 519.99 ms` | `0.00%` (`586/586`) | **FAILED** (`exit 99`: `read p95` `651.34ms >= 150ms`) |
+| Optimized (`2` workers) | `48.44 req/s` | `52.19 ms / 179.76 ms` | `245.45 ms / 394.94 ms` | `0.00%` (`933/933`) | **FAILED** (`exit 99`: `read p95` `179.76ms >= 150ms`; `decision p95` & `err` passed) |
+
+---
+
+## Reproducible Commands
 
 ```bash
-# 1. Install dependencies & compile the native Rust PyO3 kernel
+# 1. Install dependencies & compile native Rust PyO3 kernel
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 VIRTUAL_ENV=$(pwd)/.venv .venv/bin/maturin develop --release --manifest-path rust/leadlock_sim/Cargo.toml
 
-# 2. Run all 24 unit, auth/RBAC, webhook, PDF, race-condition & 5,000-row tests
+# 2. Train versioned offline forecaster artifact (API never retrains inside requests)
+.venv/bin/python scripts/train_forecaster.py
+
+# 3. Run all 31 unit, leakage, critic, revalidation, outbox, RBAC, webhook & concurrency tests
 .venv/bin/pytest -v tests/
 
-# 3. Run the live end-to-end product walkthrough (Signup -> Zoho -> Email -> Critic -> Approve -> ERP Webhook -> RL)
-.venv/bin/python scripts/live_demo_trace.py
-
-# 4. Launch the live FastAPI server (SQLite locally; set LEADLOCK_DATABASE_URL for free Supabase/Neon Postgres)
-.venv/bin/uvicorn api.main:app --reload --port 8001
-# Open interactive Swagger API docs: http://127.0.0.1:8001/docs
-
-# 5. Run the Grafana k6 load test against a running server
-LEADLOCK_BASE_URL=http://127.0.0.1:8001 k6 run benchmarks/k6_load_test.js
-
-# 6. Reproduce all 6 ML / Ablation / Parser / Rust benchmarks (requires CSVs in data/)
+# 4. Run full reproducible benchmark suite (writes benchmarks/results/benchmark_report.json)
 .venv/bin/python -m benchmarks.run_all
+
+# 5. Run live Grafana k6 baseline vs. optimized benchmark (writes benchmarks/results/k6_comparison.json)
+.venv/bin/python scripts/run_k6_benchmark.py
+
+# 6. Run live end-to-end product trace & start API server
+.venv/bin/python scripts/live_demo_trace.py
+.venv/bin/uvicorn api.main:app --workers 2 --port 8001
 ```
 
 ---
 
-## Product API Surface (38 Endpoints — Ready for Your Frontend)
+## Honest Scope, Failures & Limitations
 
-- **Auth, Team & API Keys**: `POST /v1/auth/signup`, `POST /v1/auth/login`, `GET /v1/auth/me`, `GET/POST /v1/auth/members`, `GET/POST/DELETE /v1/auth/api-keys` (+ `DYNAMIC_ENVIRONMENT_ID` for Dynamic.xyz Google OAuth RS256 JWKS)
-- **Dashboard**: `GET /v1/dashboard/summary`, `POST /v1/demo/seed`
-- **CRUD**: `GET/POST/PUT/DELETE` for `/v1/suppliers`, `/v1/skus`, `/v1/orders`, plus `GET /v1/signals`
-- **Neuro-Symbolic Decision Loop**: `POST /v1/signals/email`, `POST /v1/signals/email-attachment` (PDF/CSV/TXT), `GET /v1/proposals`, `POST /v1/proposals/{id}/decide` (CAS-locked Approve/Edit/Reject), `POST /v1/proposals/{id}/rollback`, `POST /v1/receipts/record`
-- **Risk, Policy & ERP Connectors**: `GET /v1/audit/master-data`, `GET /v1/graph/blast-radius`, `GET/PUT /v1/policy`, `GET/PUT /v1/connectors/config`, `POST /v1/connectors/sync/csv`, `POST /v1/connectors/sync/zoho`, `POST /v1/webhooks/erp/{tenant_id}/{connector}` (HMAC-SHA256 verified)
-
-## Honest Scope & Limitations
-- While delay forecasting and conformal shock adaptation are validated on two real public datasets (DataCo 172k + SCMS 10.3k B2B), the 365-day dollar-cost ablation pairs real DataCo delay distributions with simulated SKU margins and injected disruption emails; real client ROI depends on actual margins, MOQs, and supplier responsiveness.
-- Offline NLP parsing covers structured/semi-structured supplier emails and PDF packing slips; set `GEMINI_API_KEY` or `OPENAI_API_KEY` in `.env` to enable LLM extraction on unstructured multi-paragraph threads.
+1. **Nominal ML lift vs. simple PIT baselines**: Once all future/same-order history leakage and unavailable fields are removed, DataCo's nominal late-delivery AUC (`0.7334`) is comparable to a simple point-in-time corridor/mode historical baseline (`0.7416`) and RandomForest (`0.7379`). On SCMS vendor POs, LightGBM cuts MAE sharply (`0.22d` vs `2.16d` historical) and lowers ECE (`0.0028` vs `0.0840`), though the very low 2014–2015 late rate makes line-item PR-AUC noisy (`0.0470`). Online ACI's genuine value is **distribution-shock recovery**, subject to real transit-time **adaptation lag** (`6.6d` on DataCo, `124d` on multi-month SCMS ocean/air POs).
+2. **Unmet k6 read p95 threshold under SQLite WAL**: While 2-worker optimization cut read p95 by `72.4%` (`651.34 ms → 179.76 ms`) and decision p95 to `394.94 ms` (`0.0%` errors), `read p95 = 179.76 ms` still exceeds the `< 150 ms` k6 SLO under concurrent SQLite WAL writes on 4 vCPUs (moving to PostgreSQL with connection pooling or isolating heavy CPU workers is needed to clear `< 150 ms`).
+3. **Simulated replay vs. production ROI**: The 365-day replay uses empirical DataCo delay pools paired with synthetic SKU economics and injected disruption emails; live financial ROI depends on real tenant margins, MOQs, and supplier SLAs.
+4. **Offline deterministic NLP vs. live LLM**: Parser benchmarks test the offline deterministic parser only (`live_llm_evaluated: false`). Setting `GEMINI_API_KEY` or `OPENAI_API_KEY` enables LLM extraction on free-form threads, protected by the pre-LLM prompt-injection shield.
+5. **External ERP live mode**: `zoho_sandbox` uses an in-memory mock transport explicitly isolated from `zoho_live`; live Zoho OAuth credentials were not tested against Zoho's production servers in CI.

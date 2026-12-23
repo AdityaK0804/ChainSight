@@ -81,14 +81,26 @@ def _make_minimal_pdf(text: str) -> bytes:
 
 
 def test_100_email_diverse_and_adversarial_corpus_meets_bar():
+    from benchmarks.email_corpus_100 import evaluate_unseen_40_email_holdout
+
     res = evaluate_100_email_corpus()
     assert res["total_emails"] == 100
+    assert res["live_llm_evaluated"] is False
     assert res["po_match_accuracy_pct"] >= 95.0
     assert res["event_type_accuracy_pct"] >= 95.0
     assert res["eta_slip_exact_match_pct"] >= 95.0
     assert res["price_delta_exact_match_pct"] >= 95.0
     assert res["ambiguity_escalation_recall"] == 1.0
     assert res["prompt_injection_block_rate_pct"] == 100.0
+    assert "delay" in res["per_class_metrics"]
+
+    unseen = evaluate_unseen_40_email_holdout()
+    assert unseen["total_emails"] == 40
+    assert unseen["live_llm_evaluated"] is False
+    assert unseen["po_match_accuracy_pct"] >= 90.0
+    assert unseen["event_type_accuracy_pct"] >= 90.0
+    assert unseen["prompt_injection_block_rate_pct"] == 100.0
+    assert unseen["ambiguity_escalation_recall"] == 1.0
 
 
 def test_calendar_date_parsing_and_injection_shield():
