@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 from api.database import create_db_engine, get_db, init_db
-from api.main import _ZOHO_SANDBOX, app
+from api.main import app, get_zoho_sandbox_transport
 
 
 def test_concurrent_double_approve_creates_only_one_zoho_po(tmp_path):
@@ -39,6 +39,7 @@ def test_concurrent_double_approve_creates_only_one_zoho_po(tmp_path):
                 },
             )
             assert su.status_code == 201
+            tid = su.json()["user"]["tenant_id"]
             hdr = {"Authorization": f"Bearer {su.json()['access_token']}"}
             assert client.post("/v1/demo/seed", headers=hdr).status_code == 200
 
@@ -54,7 +55,8 @@ def test_concurrent_double_approve_creates_only_one_zoho_po(tmp_path):
             assert ing.status_code == 200
             pid = ing.json()["proposal_id"]
 
-            pos_before = len(_ZOHO_SANDBOX.purchase_orders)
+            zoho_sandbox = get_zoho_sandbox_transport(tid)
+            pos_before = len(zoho_sandbox.purchase_orders)
             n_threads = 8
             barrier = threading.Barrier(n_threads)
 
@@ -77,7 +79,7 @@ def test_concurrent_double_approve_creates_only_one_zoho_po(tmp_path):
             assert len(winners) == 1
             assert len(replays) == n_threads - 1
             # Strictly at most 1 new Zoho PO created across all 8 concurrent callers!
-            assert len(_ZOHO_SANDBOX.purchase_orders) <= pos_before + 1
+            assert len(zoho_sandbox.purchase_orders) <= pos_before + 1
     finally:
         app.dependency_overrides.clear()
 

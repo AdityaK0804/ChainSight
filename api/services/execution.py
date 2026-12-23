@@ -222,6 +222,11 @@ async def dispatch_outbox_item(
     action_type = fresh.action_type
     connector_mode = fresh.connector_mode
     idem_key = fresh.idempotency_key
+    outbound_idem_key = (
+        idem_key
+        if idem_key.startswith(f"{tenant_id}:{action_type}:")
+        else f"{tenant_id}:{action_type}:{idem_key}"
+    )
     attempts_now = int(fresh.attempts)
     max_attempts = int(fresh.max_attempts)
 
@@ -238,7 +243,7 @@ async def dispatch_outbox_item(
                 source_warehouse=str(payload["source_warehouse"]),
                 dest_warehouse=str(payload["dest_warehouse"]),
                 quantity=int(payload["quantity"]),
-                idempotency_key=idem_key,
+                idempotency_key=outbound_idem_key,
             )
         elif action_type == "split_po":
             wb = await connector.create_split_purchase_order(
@@ -247,14 +252,14 @@ async def dispatch_outbox_item(
                 quantity=int(payload["quantity"]),
                 unit_price=float(payload["unit_price"]),
                 expected_delivery_iso=str(payload["expected_delivery_iso"]),
-                idempotency_key=idem_key,
+                idempotency_key=outbound_idem_key,
             )
         elif action_type == "update_eta":
             wb = await connector.update_purchase_order_eta(
                 po_number=str(payload["po_number"]),
                 new_expected_delivery_iso=str(payload["new_expected_delivery_iso"]),
                 notes=str(payload.get("notes", "")),
-                idempotency_key=idem_key,
+                idempotency_key=outbound_idem_key,
             )
         else:
             raise ValueError(f"Unsupported outbox action_type: {action_type}")

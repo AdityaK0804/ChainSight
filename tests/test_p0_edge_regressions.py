@@ -603,3 +603,155 @@ def test_live_pit_history_excludes_incomplete_partial_po_and_freezes_order_time_
             assert aci_upd["bound_used"] == pytest.approx(frozen_bound, abs=1e-3)
     finally:
         app.dependency_overrides.clear()
+
+
+# ── 4. CROSS-TENANT SANDBOX & IDEMPOTENCY ISOLATION ─────────────────────────
+
+
+def test_two_tenants_identical_signal_id_isolated_zoho_sandbox_transfers_and_inventory(tmp_path):
+    """Two tenants sending the exact same client signal idempotency_key to zoho_sandbox must create
+    independent transfers with distinct external references, namespaced keys, and isolated inventory.
+    """
+    from api.main import get_zoho_sandbox_transport
+    from api.services.connectors import reset_zoho_sandbox_transports
+    from leadlock.connectors import ZohoInventoryConnector, ZohoSandboxMockTransport
+
+    reset_zoho_sandbox_transports()
+    engine = create_db_engine(f"sqlite:///{tmp_path}/sandbox_iso.db")
+    init_db(engine)
+    Session = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
+
+    def _override():
+        db = Session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    def _setup_tenant(client: TestClient, email: str, ws_name: str, donor_stock: int) -> tuple[str, dict]:
+        su = client.post(
+            "/v1/auth/signup",
+            json={"email": email, "password": "strongpassword123", "full_name": "Ops", "workspace_name": ws_name},
+        )
+        assert su.status_code == 201
+        tid = su.json()["user"]["tenant_id"]
+        hdr = {"Authorization": f"Bearer {su.json()['access_token']}"}
+        assert client.post(
+            "/v1/suppliers",
+            headers=hdr,
+            json={"supplier_code": "S-ISO", "name": "ISO Supplier", "country": "India", "quoted_lead_time_days": 8},
+        ).status_code == 201
+        assert client.post(
+            "/v1/skus",
+            headers=hdr,
+            json={
+                "sku": "DSP-042",
+                "name": "OLED Display Module 6.1",
+                "primary_supplier_code": "S-ISO",
+                "current_stock": 20 + donor_stock,
+                "reorder_point": 60,
+                "unit_cost": 10.0,
+                "stockout_cost_per_unit": 45.0,
+                "daily_demand": 7.0,
+                "warehouse_balances": {"WH-A-Chennai": 20, "WH-B-Pune": donor_stock},
+                "backup_suppliers": [],
+            },
+        ).status_code == 201
+        assert client.post(
+            "/v1/orders",
+            headers=hdr,
+            json={
+                "po_number": "PO-2026-5001",
+                "sku": "DSP-042",
+                "supplier_code": "S-ISO",
+                "target_warehouse": "WH-A-Chennai",
+                "quantity": 100,
+                "unit_price": 10.0,
+                "scheduled_days": 8,
+                "eta_days_from_now": 4,
+                "status": "in_transit",
+            },
+        ).status_code == 201
+        return tid, hdr
+
+    app.dependency_overrides[get_db] = _override
+    try:
+        with TestClient(app) as client:
+            tid_a, hdr_a = _setup_tenant(client, "alpha@sandbox-iso.io", "Alpha Ops", donor_stock=120)
+            tid_b, hdr_b = _setup_tenant(client, "beta@sandbox-iso.io", "Beta Ops", donor_stock=140)
+
+            shared_signal_id = "client-sig-identical-999"
+            email_payload = {
+                "raw_text": "PO-2026-5001 is delayed by 5 days at customs. Price unchanged.",
+                "idempotency_key": shared_signal_id,
+                "connector": "zoho_sandbox",
+                "prefer_llm": False,
+            }
+
+            res_a = client.post("/v1/signals/email", headers=hdr_a, json=email_payload)
+            res_b = client.post("/v1/signals/email", headers=hdr_b, json=email_payload)
+            assert res_a.status_code == 200, res_a.text
+            assert res_b.status_code == 200, res_b.text
+
+            body_a, body_b = res_a.json(), res_b.json()
+            assert body_a["status"] == "auto_executed"
+            assert body_b["status"] == "auto_executed"
+            tr_qty_a = int(body_a["mitigation_plan"]["transfer_qty"])
+            tr_qty_b = int(body_b["mitigation_plan"]["transfer_qty"])
+            assert tr_qty_a > 0 and tr_qty_b > 0
+
+            # External references must be distinct (no cross-tenant idempotency cache hit!)
+            wb_a = body_a["erp_writebacks"][0]
+            wb_b = body_b["erp_writebacks"][0]
+            assert wb_a["ok"] is True and wb_b["ok"] is True
+            assert wb_a["external_reference_id"] != wb_b["external_reference_id"]
+            assert wb_a["external_reference_id"].startswith("ZOHO-TO-")
+            assert wb_b["external_reference_id"].startswith("ZOHO-TO-")
+
+            # Sandbox transports are strictly separate per tenant
+            t_a = get_zoho_sandbox_transport(tid_a)
+            t_b = get_zoho_sandbox_transport(tid_b)
+            assert t_a is not t_b
+            assert len(t_a.transfer_orders) == 1
+            assert len(t_b.transfer_orders) == 1
+            assert t_a.transfer_orders[0]["transfer_order_id"] == wb_a["external_reference_id"]
+            assert t_b.transfer_orders[0]["transfer_order_id"] == wb_b["external_reference_id"]
+            assert t_a.transfer_orders[0]["organization_id"] == f"sandbox-{tid_a}"
+            assert t_b.transfer_orders[0]["organization_id"] == f"sandbox-{tid_b}"
+
+            # Outbound X-Idempotency-Key headers must be namespaced by tenant + action
+            req_key_a = t_a.request_log[0]["idempotency_key"]
+            req_key_b = t_b.request_log[0]["idempotency_key"]
+            assert req_key_a != req_key_b
+            assert tid_a in req_key_a and "warehouse_transfer" in req_key_a
+            assert tid_b in req_key_b and "warehouse_transfer" in req_key_b
+
+            # Local mirror warehouse balances & sandbox mock inventory are independently mutated per tenant
+            sku_a = client.get("/v1/skus", headers=hdr_a).json()["skus"][0]["warehouse_balances"]
+            sku_b = client.get("/v1/skus", headers=hdr_b).json()["skus"][0]["warehouse_balances"]
+            assert sku_a == {"WH-A-Chennai": 20 + tr_qty_a, "WH-B-Pune": 120 - tr_qty_a}
+            assert sku_b == {"WH-A-Chennai": 20 + tr_qty_b, "WH-B-Pune": 140 - tr_qty_b}
+
+            mock_wh_a = {w["warehouse_name"]: w["warehouse_stock_on_hand"] for w in t_a.items[0]["warehouses"]}
+            mock_wh_b = {w["warehouse_name"]: w["warehouse_stock_on_hand"] for w in t_b.items[0]["warehouses"]}
+            assert mock_wh_a == {"WH-A-Chennai": 45 + tr_qty_a, "WH-B-Pune": 65 - tr_qty_a}
+            assert mock_wh_b == {"WH-A-Chennai": 45 + tr_qty_b, "WH-B-Pune": 65 - tr_qty_b}
+
+        # Direct transport unit check: even if two orgs share a ZohoSandboxMockTransport with the same raw key,
+        # namespaced caching produces distinct transfer references while same-tenant retries still deduplicate.
+        async def _check_direct_namespacing():
+            shared_transport = ZohoSandboxMockTransport()
+            c1 = ZohoInventoryConnector(organization_id="org-1", tenant_id="t1", transport=shared_transport)
+            c2 = ZohoInventoryConnector(organization_id="org-2", tenant_id="t2", transport=shared_transport)
+            r1 = await c1.create_warehouse_transfer("DSP-042", "WH-B-Pune", "WH-A-Chennai", 5, "same-raw-key")
+            r1_dup = await c1.create_warehouse_transfer("DSP-042", "WH-B-Pune", "WH-A-Chennai", 5, "same-raw-key")
+            r2 = await c2.create_warehouse_transfer("DSP-042", "WH-B-Pune", "WH-A-Chennai", 5, "same-raw-key")
+            assert r1.external_reference_id == r1_dup.external_reference_id
+            assert r1.external_reference_id != r2.external_reference_id
+            assert len(shared_transport.transfer_orders) == 2
+
+        asyncio.run(_check_direct_namespacing())
+    finally:
+        app.dependency_overrides.clear()
+        reset_zoho_sandbox_transports()
+

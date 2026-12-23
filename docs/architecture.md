@@ -105,7 +105,7 @@ Key invariants enforced in the control plane:
 | Integration Path | Status | Details |
 | :--- | :--- | :--- |
 | Standalone CSV and SQL mirror | Tested in CI | Bulk CSV import (`POST /v1/connectors/sync/csv`) and full REST CRUD backed by SQLite WAL or PostgreSQL. |
-| Zoho Inventory sandbox (`zoho_sandbox`) | Tested in CI | In-memory mock transport isolated from live Zoho credentials for local workflows and automated tests. |
+| Zoho Inventory sandbox (`zoho_sandbox`) | Tested in CI | Per-tenant isolated in-memory mock transport with tenant/action-namespaced idempotency keys, strictly separated from live Zoho credentials. |
 | Zoho Inventory live (`zoho_live`) | Implemented, untested against live Zoho | Requires tenant OAuth credentials; not verified against Zoho production servers in CI, and native `X-Idempotency-Key` support on Zoho endpoints has not been verified. |
 | Generic HMAC-SHA256 webhooks | Protocol tested in CI | Any ERP or middleware (for example Odoo, Cin7, or SAP connectors) can post signed `purchase_order_upsert`, `stock_adjustment`, and `purchase_receive` events to `/v1/webhooks/erp/{tenant_id}/{connector}` and receive outbound JSON action webhooks. |
 
@@ -136,5 +136,5 @@ Key invariants enforced in the control plane:
 ├── benchmarks/                # Benchmark harness, email corpora, k6 load script, and JSON outputs
 ├── docs/                      # Detailed architecture, API, and benchmark documentation
 ├── scripts/                   # Offline model trainer, k6 runner, and end-to-end demo trace
-└── tests/                     # 36 unit, leakage, critic, revalidation, outbox, RBAC, and webhook tests
+└── tests/                     # 38 unit, leakage, critic, revalidation, outbox, RBAC, isolation, and webhook tests
 ```

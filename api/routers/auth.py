@@ -16,12 +16,20 @@ from ..auth import (
     get_dynamic_jwks_url,
     hash_password,
     issue_access_token,
+    link_dynamic_identity_to_user,
     require_roles,
+    verify_dynamic_jwt,
     verify_password,
 )
 from ..database import get_db
 from ..models import TenantAPIKeyRecord, UserAccountRecord, WorkspaceRecord
-from ..schemas import AddMemberRequest, CreateAPIKeyRequest, LoginRequest, SignupRequest
+from ..schemas import (
+    AddMemberRequest,
+    CreateAPIKeyRequest,
+    LinkDynamicAccountRequest,
+    LoginRequest,
+    SignupRequest,
+)
 from ..services.forecasting import get_forecaster
 from ..services.health import get_or_create_policy
 
@@ -56,6 +64,7 @@ def signup(req: SignupRequest, db: Session = Depends(get_db)):
         email=email,
         full_name=req.full_name.strip(),
         password_hash=hash_password(req.password),
+        email_verified=False,
         tenant_id=tenant_id,
         role="owner",
     )
@@ -109,6 +118,32 @@ def auth_me(auth: AuthContext = Depends(get_auth_context), db: Session = Depends
         "email": auth.email,
         "role": auth.role,
         "auth_method": auth.auth_method,
+    }
+
+
+@router.post("/v1/auth/link-dynamic", tags=["Auth & Team"])
+def link_dynamic_account(
+    req: LinkDynamicAccountRequest,
+    auth: AuthContext = Depends(get_auth_context),
+    db: Session = Depends(get_db),
+):
+    """Explicitly link a verified Dynamic.xyz identity onto an authenticated, email-verified user."""
+    if auth.user_id is None:
+        raise HTTPException(status_code=403, detail="API keys cannot link external user identities.")
+    user = db.query(UserAccountRecord).filter_by(id=auth.user_id, is_active=True).first()
+    if not user:
+        raise HTTPException(status_code=401, detail="Account not found.")
+    try:
+        claims = verify_dynamic_jwt(req.dynamic_token)
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail=f"Invalid Dynamic.xyz JWT: {exc}")
+    linked = link_dynamic_identity_to_user(db, user, claims)
+    return {
+        "linked": True,
+        "user_id": linked.id,
+        "tenant_id": linked.tenant_id,
+        "external_provider": linked.external_provider,
+        "external_sub": linked.external_sub,
     }
 
 

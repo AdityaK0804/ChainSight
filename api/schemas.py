@@ -34,6 +34,10 @@ class CreateAPIKeyRequest(BaseModel):
     role: Literal["owner", "buyer", "viewer"] = "buyer"
 
 
+class LinkDynamicAccountRequest(BaseModel):
+    dynamic_token: str = Field(..., min_length=10)
+
+
 class SupplierUpsertRequest(BaseModel):
     supplier_code: str = Field(..., min_length=1, max_length=64)
     name: str = Field(..., min_length=1, max_length=200)

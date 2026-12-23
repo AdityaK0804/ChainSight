@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Optional
+import threading
+from typing import Dict, Optional
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -17,21 +18,45 @@ from leadlock.connectors import (
 
 from ..models import TenantConnectorConfigRecord
 
-# Process-local Zoho sandbox transport — explicitly isolated from live Zoho credentials/HTTP calls
-ZOHO_SANDBOX_TRANSPORT = ZohoSandboxMockTransport()
+# Per-tenant isolated Zoho sandbox transports — never shared across tenants
+_SANDBOX_LOCK = threading.Lock()
+_ZOHO_SANDBOX_TRANSPORTS: Dict[str, ZohoSandboxMockTransport] = {}
+
+
+def get_zoho_sandbox_transport(tenant_id: str) -> ZohoSandboxMockTransport:
+    """Return the isolated ZohoSandboxMockTransport instance belonging strictly to `tenant_id`."""
+    key = (tenant_id or "").strip()
+    if not key:
+        raise ValueError("tenant_id is required to resolve an isolated Zoho sandbox transport.")
+    with _SANDBOX_LOCK:
+        transport = _ZOHO_SANDBOX_TRANSPORTS.get(key)
+        if transport is None:
+            transport = ZohoSandboxMockTransport(tenant_id=key)
+            _ZOHO_SANDBOX_TRANSPORTS[key] = transport
+        return transport
+
+
+def reset_zoho_sandbox_transports() -> None:
+    """Clear all in-memory sandbox transports (for test isolation)."""
+    with _SANDBOX_LOCK:
+        _ZOHO_SANDBOX_TRANSPORTS.clear()
 
 
 class ZohoSandboxConnector(ZohoInventoryConnector):
-    """Explicitly tagged sandbox connector so logs and outbox rows never masquerade as live Zoho."""
+    """Explicitly tagged tenant-isolated sandbox connector that never masquerades as live Zoho."""
 
     name = "zoho_inventory_sandbox"
 
-    def __init__(self, transport: Optional[ZohoSandboxMockTransport] = None) -> None:
+    def __init__(self, tenant_id: str, transport: Optional[ZohoSandboxMockTransport] = None) -> None:
+        tid = (tenant_id or "").strip()
+        if not tid:
+            raise ValueError("tenant_id is required for ZohoSandboxConnector.")
         super().__init__(
-            organization_id="sandbox-org",
+            organization_id=f"sandbox-{tid}",
             access_token="sandbox-mock-token",
             base_url="https://sandbox.mock.zoho.local/inventory/v1",
-            transport=transport or ZOHO_SANDBOX_TRANSPORT,
+            transport=transport or get_zoho_sandbox_transport(tid),
+            tenant_id=tid,
         )
 
 
@@ -49,7 +74,9 @@ def resolve_connector(
         return StandaloneCSVConnector()
 
     if mode == "zoho_sandbox":
-        return ZohoSandboxConnector(transport=ZOHO_SANDBOX_TRANSPORT)
+        if not tenant_id:
+            raise HTTPException(status_code=400, detail="zoho_sandbox requires an authenticated tenant_id.")
+        return ZohoSandboxConnector(tenant_id=tenant_id)
 
     if mode == "zoho_live":
         if db is None or not tenant_id:
@@ -68,6 +95,7 @@ def resolve_connector(
             access_token=cfg.zoho_access_token,
             base_url=cfg.zoho_base_url or "https://www.zohoapis.in/inventory/v1",
             transport=None,  # Strictly real outbound HTTP
+            tenant_id=tenant_id,
         )
 
     if mode == "generic_webhook":
