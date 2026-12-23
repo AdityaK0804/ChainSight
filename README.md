@@ -1,148 +1,91 @@
-# ChainSight
+# Leadlock
 
-ChainSight helps purchasing teams decide what to reorder, which deliveries need a follow-up, and where stock is held. It tracks purchase orders from creation through partial deliveries, then updates inventory when goods arrive.
+Leadlock is a supply-chain decision engine that converts unstructured supplier delay updates into constraint-checked warehouse transfers, backup split purchase orders, and freight expedites.
 
-**[Explore the public demo](https://chain-sight-one.vercel.app/)** · [Run locally](#run-locally) · [Deployment](#deployment) · [Design comparison](comparison/Review.md)
+For example, when a supplier emails that PO-2026-0891 is delayed 14 days with 40 of 100 units shipping now and a unit price increase from \$28.50 to \$30.00, Leadlock parses the message, computes a point-in-time upper delay bound, solves an exact recovery plan across warehouses and backup suppliers, stress-tests donor stockout risk in a compiled Rust simulator, enforces approval on price or high-risk changes, and dispatches writes through a lease-fenced outbox.
 
-[![ChainSight home page with an interactive globe showing a sample shipment from Rotterdam to Singapore](images/home.webp)](https://chain-sight-one.vercel.app/)
+## Key Results
 
-The public preview runs on temporary sample data. Drag the globe or use the arrow keys to switch routes, then select **Explore demo**. The routes illustrate the product and do not represent live vessel positions. The screenshots below show the local version with account controls.
+All figures come from [benchmarks/results/benchmark_report.json](benchmarks/results/benchmark_report.json) and [benchmarks/results/k6_comparison.json](benchmarks/results/k6_comparison.json). Full baselines, per-seed ranges, dataset checksums, and failed thresholds are in [docs/benchmarks.md](docs/benchmarks.md).
 
-## Plan the day
+| Metric | Result | Evaluation Context |
+| :--- | :--- | :--- |
+| Delay-shock coverage (DataCo) | 15.61% → 82.53% (line-item) | Injected +3.5d shock, delayed-label Online ACI (85.70% post-adaptation, 6.61d lag) |
+| Annual recovery cost (5-seed) | \$143,390 → \$28,569 (-80.1%) | Simulated 365-day replay vs. tuned reorder-point baseline (not live ROI) |
+| Service fill rate (5-seed) | 99.45% (0 / 99 violations) | Simulated 365-day replay across seeds 2026–2030 |
+| Monte Carlo critic speed | 23.45× median speedup | Compiled Rust PyO3 (25.91 ms) vs. Python (606.19 ms), 10k rollouts, 0.168% parity |
 
-![Operations overview showing seven low-stock products, four late orders and incoming units by day](images/overview.webp)
+## Workflow
 
-- **Overview** shows deliveries due over the next seven days. Select a bar to open the corresponding orders.
-- **Inventory** separates stock on hand from outstanding quantities. Late orders remain visible but no longer count toward reorder coverage.
-- **Suppliers** reports on-time performance from completed deliveries. Until there is delivery history, the table labels the entered rate as an estimate.
-- **Alerts** keeps an acknowledged issue resolved while the same condition persists. If the condition clears and later returns, a new alert appears.
+Leadlock separates probabilistic inference from deterministic optimization and execution safety:
 
-## Receive a shipment
-
-![Receipt history showing 40 units received against an order for 100, with 60 remaining](images/receiving.webp)
-
-In this example the buyer starts with 45 displays and orders 100. The first delivery contains 40. Recording it brings stock to 85 and leaves 60 outstanding. Confirming the second delivery brings stock to 145 and closes the order.
-
-1. Open **Orders → Receive** and enter the number of units that arrived. Add a delivery reference and select a warehouse if applicable.
-2. Check the resulting stock and outstanding quantity, then select **Confirm receipt**. A repeated submission of the same receipt cannot add stock twice.
-3. Use **Locations** to transfer units between warehouses. Transfers preserve total stock. Units without an assigned location appear under **Unallocated**.
-4. To follow up on an open order, select **Contact supplier**. Saving an order never sends email. Sending requires an enabled mail service, a reviewed draft and explicit confirmation.
-
-## Workspaces and access
-
-Each account starts with its own workspace. Matching company names never grant access. Owners create private invitation codes in **Team**. A code is bound to the invited email, expires in 72 hours and can be used once.
-
-| Role | Read and export | Edit stock, receive orders and contact suppliers | Manage invitations |
-| --- | :---: | :---: | :---: |
-| Viewer | Yes | — | — |
-| Editor | Yes | Yes | — |
-| Owner | Yes | Yes | Yes |
-
-The public preview disables registration, sign-in, team invitations, file uploads and outbound email. Its demo state can reset when Vercel starts a new process. Use sample values only.
-
-## Run locally
-
-The application uses Django 5.2, Django REST Framework, SQLite or PostgreSQL, and scikit-learn. The browser uses Django templates, vanilla JavaScript, Canvas and Chart.js. Frontend assets are bundled in the repository.
-
-Use Python 3.11 or 3.12. From a terminal, clone the project and create a virtual environment.
-
-```sh
-git clone https://github.com/AdityaK0804/ChainSight.git
-cd ChainSight
-python -m venv .venv
+```mermaid
+flowchart LR
+    A["Supplier signal"] --> B["PIT forecast"]
+    B --> C["MILP plan"]
+    C --> D["Risk critic"]
+    D --> E["Approval"]
+    E --> F["ERP outbox"]
+    F --> G["Receipt feedback"]
 ```
 
-Activate the environment with `.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` on macOS and Linux.
+1. **Supplier signal**: Deterministic offline NLP (with optional LLM extraction and PDF/CSV/TXT attachment parsing) extracts PO identifiers, slip days, partial quantities, price deltas, and prompt-injection attempts. On the curated 100-email suite and a 40-email regression corpus after tuning (which informed two parser bug fixes), offline extraction scores 100% on PO, event, ETA, and price fields and blocks 13 of 13 injection tests.
+2. **Point-in-time forecast**: A LightGBM quantile forecaster and isotonic classifier use completed-only historical shipments with group-disjoint splits and label embargoes. Order-time bounds are frozen for delayed-label Adaptive Conformal Inference (ACI), while later supplier-email rescores are versioned separately.
+3. **MILP plan and risk critic**: SciPy HiGHS solves exact transfer, backup split-PO, and expedite quantities under stock, MOQ, capacity, and budget contracts. A GIL-free Rust PyO3 Monte Carlo critic stress-tests candidates across nominal, demand-surge, and tail-delay regimes using common random numbers, tightening donor warehouse reserves when risk breaches or returning a terminal blocked state when no safe plan exists.
+4. **Approval, outbox, and receipt feedback**: Proposals enforce role-based approvals, fresh-state revalidation on inline edits or price drift, atomic lease-fenced outbox dispatch, and immutable decision traces. Completed PO receipts close delayed-label ACI calibration, timestamp-ordered Page's CUSUM drift detection, and a contextual LinUCB risk-posture bandit.
 
-```sh
-python -m pip install -r requirements.txt
-python manage.py migrate
-python manage.py runserver
+See [docs/architecture.md](docs/architecture.md) for detailed component diagrams, failure-path sequences, and the repository layout, and [docs/api.md](docs/api.md) for the complete endpoint and RBAC reference.
+
+## Connectors and Compatibility
+
+Leadlock runs standalone with bulk CSV import and a local SQLite WAL or PostgreSQL mirror, or sits beside an external system via webhooks:
+
+- **Tested integrations**: Standalone CSV sync and an isolated in-memory Zoho Inventory mock (`zoho_sandbox`) are exercised by the automated test suite.
+- **Generic webhook compatibility**: Any ERP or middleware capable of sending HMAC-SHA256 signed JSON payloads can integrate through `/v1/webhooks/erp/{tenant_id}/{connector}` for order upserts, stock adjustments, and receipts, and receive outbound action webhooks.
+- **Live Zoho connector**: `zoho_live` is kept strictly separate from `zoho_sandbox` and has not been tested against Zoho production servers in CI.
+
+## Quickstart
+
+### Prerequisites
+
+- Python 3.12+ and `venv`
+- Rust toolchain (`rustc` and `cargo`) for compiling the PyO3 Monte Carlo extension
+
+### Datasets
+
+Raw CSVs are excluded from Git and downloaded locally into `data/`:
+
+- **DataCo** (required for offline model training and benchmarks): Download `DataCoSupplyChainDataset.csv` from [Mendeley Data V5](https://data.mendeley.com/datasets/8gx2fvg2k6/5) (Constante et al., 2019; CC BY 4.0) and place it at `data/DataCoSupplyChainDataset.csv`.
+- **USAID SCMS** (required for the full benchmark suite): Originally published by USAID as Supply Chain Shipment Pricing Data (`data.usaid.gov/HIV-AIDS/Supply-Chain-Shipment-Pricing-Dataset/a3rc-nmf6`, U.S. federal open-data release; portal archived). Download `SCMS_Delivery_History_Dataset.csv` from the public [Kaggle mirror](https://www.kaggle.com/datasets/divyeshardeshana/supply-chain-shipment-pricing-data) (Kaggle lists license as Unknown; verify terms before redistribution) and place it at `data/SCMS_Delivery_History_Dataset.csv`.
+
+### Setup, Train, Demo, and Run
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+VIRTUAL_ENV=$(pwd)/.venv .venv/bin/maturin develop --release --manifest-path rust/leadlock_sim/Cargo.toml
+
+# Train the offline forecaster artifact (the API never retrains inside requests)
+.venv/bin/python scripts/train_forecaster.py
+
+# Run the end-to-end walkthrough and test suite
+.venv/bin/python scripts/live_demo_trace.py
+.venv/bin/pytest -v tests/
+
+# Start the API and open Swagger UI at http://localhost:8001/docs
+.venv/bin/uvicorn api.main:app --workers 2 --port 8001
 ```
 
-Open [localhost](http://127.0.0.1:8000/). On Windows, [Start ChainSight.cmd](Start%20ChainSight.cmd) runs migrations and starts the server after installation.
+## Limitations
 
-- **Explore demo** creates a disposable workspace with 5 suppliers, 15 products and 20 orders.
-- **Create account** starts an empty workspace. Development email goes to the console by default.
-- **[Before and after](http://127.0.0.1:8000/comparison/)** compares 18 screens using a slider, side-by-side view and zoom. You can also download [the standalone HTML viewer](comparison/ChainSight.html) and open it in a browser.
+- **Nominal ML lift**: Under strict point-in-time history, nominal DataCo late-delivery AUC (0.7334) is comparable to a simple corridor/mode historical baseline (0.7416). Conformal adaptation provides its main gain during regime shocks, subject to transit-time adaptation lag.
+- **Simulated replay vs. live ROI**: The 365-day ablation pairs empirical DataCo delay distributions with synthetic SKU economics and injected disruption emails rather than live production financials.
+- **Load-test read SLO**: Under Grafana k6 load testing (12 VUs on SQLite WAL, 2 workers), decision pipeline p95 passed at 394.94 ms with 0% errors, but read p95 reached 179.76 ms and failed the 150 ms threshold. PostgreSQL connection pooling is needed to clear that target.
+- **External ERP delivery semantics**: Lease-fenced outbox claims prevent concurrent duplicate dispatches and guarantee at-most-once local mirror updates, but universal exactly-once remote delivery requires downstream idempotency verification or reconciliation before replay.
+- **Offline parser evaluation**: Parser accuracy covers deterministic offline rules only; live LLM providers and live Zoho endpoints were not evaluated in CI.
 
-## Inventory import
+## Documentation
 
-Download the [example CSV](static/inventory.csv). Import accepts UTF-8 files of up to 10 MB and 5,000 product rows.
-
-| Columns | Rules |
-| --- | --- |
-| `sku`, `name` | Required. An existing SKU updates its product. Duplicate SKUs in one file are rejected. |
-| `category` | Required. Use `raw_material`, `component`, `finished_good` or `packaging`. |
-| `current_stock`, `unit_cost` | Required. Stock must cover all units already assigned to warehouses. |
-| `reorder_point`, `reorder_quantity` | Optional. New products default to 50 and 200. Blank values preserve existing settings. |
-
-Validation runs before changes are saved. An invalid row rejects the batch and returns row-level feedback. **Export report** downloads a CSV snapshot of the active workspace.
-
-## Risk estimates
-
-A random forest estimates delivery delay risk. A gradient boosting model estimates stockout risk. Each model trains on 1,600 synthetic examples and is evaluated on 400 separate synthetic examples. Model scores do not establish accuracy on real purchasing data.
-
-**Insights** compares the first eligible risk estimate with delivery against the original promised date. The purchase volume chart uses rolling seven-day totals. Its historical baseline averages each weekday over four weeks, excluding cancelled orders. Customer demand is not measured.
-
-## API
-
-Sign in with a Django session and provide a CSRF token for writes. Lists return 20 records per page. Results follow the active workspace and its role permissions.
-
-| Method | Path | Result |
-| --- | --- | --- |
-| GET | `/api/dashboard/stats/` | Stock value, product counts, delays and alerts |
-| GET | `/api/inventory/?low_stock=true` | Products at or below the reorder point |
-| GET | `/api/orders/?status=delayed` | Orders with the recorded status of delayed |
-| GET | `/api/suppliers/` · `/api/suppliers/<id>/` | Active suppliers or one supplier |
-| GET | `/api/alerts/` | Alert history |
-| POST | `/api/alerts/<id>/resolve/` | Acknowledge an alert |
-| GET | `/health/` | Public readiness check for the database and schema |
-
-## Testing
-
-```sh
-python manage.py check
-python manage.py makemigrations --check --dry-run
-python manage.py test
-```
-
-For full coverage, use a disposable PostgreSQL database with permission to create a separate test database. The concurrent receipt test requires PostgreSQL row locks and skips on SQLite. Run test commands sequentially so they never share an active test database.
-
-The optional browser suite uses two accounts, test email, a supplier, warehouse transfers, mobile receiving, export and password recovery.
-
-```sh
-python -m pip install playwright
-python -m playwright install chromium
-python manage.py test core.tests.browser
-```
-
-## Deployment
-
-**Vercel preview** is the default on Vercel. It uses isolated temporary SQLite storage and a process-specific signing key. The preview ignores any configured customer database. [Vercel’s Django runtime](https://vercel.com/docs/frameworks/full-stack/django) collects and serves static assets.
-
-**Persistent service** requires a separately configured PostgreSQL database, mail provider and HTTPS host. Back up the target database and test migrations on a copy before switching traffic.
-
-| Setting | Purpose |
-| --- | --- |
-| `CHAINSIGHT_MODE=live`, `DJANGO_DEBUG=False` | Enable the persistent service on Vercel and disable debugging |
-| `DJANGO_SECRET_KEY`, `ALLOWED_HOSTS` | Long random secret and comma-separated trusted hostnames |
-| `DATABASE_URL` | TLS-enabled PostgreSQL connection string. For Supabase, review [serverless connection pooling](https://supabase.com/docs/guides/database/connecting-to-postgres). |
-| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL` | Account verification and password recovery |
-| `SUPPLIER_EMAIL_ENABLED=True` | Optional external supplier mail. Leave off until sender and delivery are verified. |
-| `TRACK_ACTIVITY=True` | Optional aggregate daily counts of visits, demos, registrations and first orders |
-
-Store credentials in deployment secrets. Run `python manage.py check --deploy`, `python manage.py migrate --noinput` and `python manage.py collectstatic --noinput` in the release environment. Verify `/health/`, authentication and a test receipt after release. Configure Google or Microsoft OAuth only if the provider application and callback URLs are available.
-
-The optional [Render blueprint](render.yaml) specifies paid resources and runs migrations before release. Review pricing before provisioning. HSTS subdomain coverage and preloading are opt-in because they depend on domain-wide HTTPS readiness.
-
-### Maintenance
-
-- Schedule `python manage.py cleanup_demos` daily to remove expired demo workspaces and old request counters.
-- Run `python manage.py run_risk_analysis` to refresh time-sensitive alerts across workspaces.
-- Use `python manage.py createsuperuser` for platform administration. Shared model retraining requires a superuser.
-- Migration 0002 preserves legacy rows without an assigned owner. If every unowned record belongs to one verified account, run `python manage.py adopt_legacy owner@example.com` with that account’s exact username. Mixed datasets need a separate ownership mapping.
-
-## Credits
-
-Created by [Aditya Kumar](https://github.com/AdityaK0804). The globe uses [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) land data sampled from [world-atlas](https://github.com/topojson/world-atlas). Authentication photography by [Bent Van Aeken](https://unsplash.com/photos/an-aerial-view-of-a-cargo-ship-in-the-ocean-0A7YwYhZhWw) under the [Unsplash License](https://unsplash.com/license). Inter, Source Serif 4, Lucide and Chart.js licenses are included in [static](static/).
+- [docs/architecture.md](docs/architecture.md) — Component diagrams, failure-path sequence, and directory layout
+- [docs/api.md](docs/api.md) — Authentication modes, RBAC matrix, and full REST/webhook reference
+- [docs/benchmarks.md](docs/benchmarks.md) — Dataset checksums, same-split baselines, 5-seed replay tables, and k6 load test details

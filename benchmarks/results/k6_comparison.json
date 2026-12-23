@@ -1,0 +1,89 @@
+{
+  "generated_at_utc": "2026-12-23T10:24:53.674001+00:00",
+  "machine": {
+    "platform": "Linux-6.18.65-x86_64-with-glibc2.39",
+    "cpu_count": 4,
+    "python_version": "3.12.16",
+    "k6_version": "k6 v2.4.0 (commit/dd9395906d, go1.26.11, linux/amd64)"
+  },
+  "concurrency_config": {
+    "script": "benchmarks/k6_load_test.js",
+    "executor": "ramping-vus",
+    "stages": [
+      {
+        "duration": "3s",
+        "target": 8
+      },
+      {
+        "duration": "10s",
+        "target": 12
+      },
+      {
+        "duration": "2s",
+        "target": 0
+      }
+    ],
+    "traffic_mix": "75% operational reads / 25% full Neuro-Symbolic + 9k Rust Critic pipeline",
+    "thresholds_configured": {
+      "http_req_failed": "rate<0.01",
+      "leadlock_read_latency_ms": "p(95)<150",
+      "leadlock_decision_pipeline_ms": "p(95)<600"
+    }
+  },
+  "baseline_1_worker": {
+    "k6_exit_code": 99,
+    "all_thresholds_passed": false,
+    "thresholds": {
+      "leadlock_decision_pipeline_ms:p(95)<600": true,
+      "leadlock_read_latency_ms:p(95)<150": false,
+      "http_req_failed:rate<0.01": true
+    },
+    "throughput_req_per_sec": 29.64,
+    "total_requests": 457,
+    "http_req_failed_rate": 0.0,
+    "checks_passed": 586,
+    "checks_failed": 0,
+    "read_latency_ms": {
+      "p50": 114.83,
+      "p95": 651.34,
+      "avg": 181.31,
+      "max": 1422.95
+    },
+    "decision_pipeline_ms": {
+      "p50": 327.49,
+      "p95": 519.99,
+      "avg": 322.53,
+      "max": 575.18
+    },
+    "workers": 1,
+    "summary_file": "benchmarks/results/k6_baseline_summary.json"
+  },
+  "optimized_2_workers": {
+    "k6_exit_code": 99,
+    "all_thresholds_passed": false,
+    "thresholds": {
+      "leadlock_decision_pipeline_ms:p(95)<600": true,
+      "http_req_failed:rate<0.01": true,
+      "leadlock_read_latency_ms:p(95)<150": false
+    },
+    "throughput_req_per_sec": 48.44,
+    "total_requests": 744,
+    "http_req_failed_rate": 0.0,
+    "checks_passed": 933,
+    "checks_failed": 0,
+    "read_latency_ms": {
+      "p50": 52.19,
+      "p95": 179.76,
+      "avg": 67.65,
+      "max": 304.17
+    },
+    "decision_pipeline_ms": {
+      "p50": 245.45,
+      "p95": 394.94,
+      "avg": 248.91,
+      "max": 486.55
+    },
+    "workers": 2,
+    "summary_file": "benchmarks/results/k6_optimized_summary.json"
+  }
+}
