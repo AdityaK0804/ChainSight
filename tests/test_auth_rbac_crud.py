@@ -156,6 +156,144 @@ def test_dynamic_xyz_rs256_jwt_verification_and_auto_workspace_provisioning(isol
         db.close()
 
 
+def test_dynamic_login_blocks_unverified_password_pre_account_takeover(isolated_client, monkeypatch):
+    """An unverified password signup must NEVER be auto-linked to or retain access to a social-login workspace."""
+    from fastapi import HTTPException
+
+    import api.auth as auth_mod
+    import api.routers.auth as auth_router_mod
+    from api.models import UserAccountRecord
+
+    client, Session = isolated_client
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public_pem = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode("utf-8")
+
+    monkeypatch.setattr(auth_mod, "get_dynamic_jwks_url", lambda: "https://mock.dynamic.local/jwks")
+    monkeypatch.setattr(
+        auth_mod,
+        "verify_dynamic_jwt",
+        lambda tok, **kw: verify_dynamic_jwt(tok, public_key_override=public_pem),
+    )
+    monkeypatch.setattr(
+        auth_router_mod,
+        "verify_dynamic_jwt",
+        lambda tok, **kw: verify_dynamic_jwt(tok, public_key_override=public_pem),
+    )
+
+    # 1. Attacker pre-registers victim's email with an unverified password account
+    attacker = _signup(client, "victim@acme-ops.io", "Attacker Trap Workspace")
+    attacker_hdr = {"Authorization": f"Bearer {attacker['access_token']}"}
+    attacker_tid = attacker["user"]["tenant_id"]
+
+    # 2. Victim signs in via Google / Dynamic.xyz with verified subject + email
+    victim_dynamic_jwt = jwt.encode(
+        {
+            "sub": "dyn-google-victim-42",
+            "email": "victim@acme-ops.io",
+            "email_verified": True,
+            "given_name": "Real Victim",
+        },
+        private_key,
+        algorithm="RS256",
+    )
+    victim_hdr = {"Authorization": f"Bearer {victim_dynamic_jwt}"}
+
+    # Must REJECT with 409 Conflict instead of silently linking victim into attacker's workspace!
+    res_me = client.get("/v1/auth/me", headers=victim_hdr)
+    assert res_me.status_code == 409, res_me.text
+
+    # Direct helper call must also reject with 409 and leave attacker's row unlinked
+    db = Session()
+    try:
+        with pytest.raises(HTTPException) as exc_info:
+            _get_or_provision_dynamic_user(
+                db,
+                {"sub": "dyn-google-victim-42", "email": "victim@acme-ops.io", "email_verified": True},
+            )
+        assert exc_info.value.status_code == 409
+        attacker_row = db.query(UserAccountRecord).filter_by(email="victim@acme-ops.io").first()
+        assert attacker_row is not None
+        assert attacker_row.external_sub is None
+        assert attacker_row.external_provider is None
+        assert attacker_row.email_verified is False
+    finally:
+        db.close()
+
+    # 3. Unverified password account CANNOT call explicit /v1/auth/link-dynamic either (403)
+    res_link_unverified = client.post(
+        "/v1/auth/link-dynamic",
+        headers=attacker_hdr,
+        json={"dynamic_token": victim_dynamic_jwt},
+    )
+    assert res_link_unverified.status_code == 403, res_link_unverified.text
+
+    # 4. Reverse direction: social-login user provisions workspace first; password signup cannot hijack it
+    social_jwt = jwt.encode(
+        {
+            "sub": "dyn-google-founder-99",
+            "email": "social-owner@acme-ops.io",
+            "email_verified": True,
+            "given_name": "Social Owner",
+        },
+        private_key,
+        algorithm="RS256",
+    )
+    social_me = client.get("/v1/auth/me", headers={"Authorization": f"Bearer {social_jwt}"})
+    assert social_me.status_code == 200, social_me.text
+    social_tid = social_me.json()["tenant_id"]
+    assert social_tid != attacker_tid
+
+    # Unverified signup with same email is rejected (409), and password login is rejected (401)
+    dup_signup = client.post(
+        "/v1/auth/signup",
+        json={
+            "email": "social-owner@acme-ops.io",
+            "password": "attackerpassword99",
+            "full_name": "Attacker",
+            "workspace_name": "Hijack",
+        },
+    )
+    assert dup_signup.status_code == 409
+    bad_login = client.post(
+        "/v1/auth/login",
+        json={"email": "social-owner@acme-ops.io", "password": "attackerpassword99"},
+    )
+    assert bad_login.status_code == 401
+
+    # Different Dynamic subject claiming the same email is ALSO rejected (409)
+    spoof_sub_jwt = jwt.encode(
+        {"sub": "dyn-other-sub-999", "email": "social-owner@acme-ops.io", "email_verified": True},
+        private_key,
+        algorithm="RS256",
+    )
+    assert client.get("/v1/auth/me", headers={"Authorization": f"Bearer {spoof_sub_jwt}"}).status_code == 409
+
+    # 5. Explicit authenticated linking succeeds ONLY after the password account's email is verified
+    db = Session()
+    try:
+        verified_row = db.query(UserAccountRecord).filter_by(email="victim@acme-ops.io").first()
+        verified_row.email_verified = True
+        db.commit()
+    finally:
+        db.close()
+
+    res_link_ok = client.post(
+        "/v1/auth/link-dynamic",
+        headers=attacker_hdr,
+        json={"dynamic_token": victim_dynamic_jwt},
+    )
+    assert res_link_ok.status_code == 200, res_link_ok.text
+    assert res_link_ok.json()["external_sub"] == "dyn-google-victim-42"
+
+    # Now Dynamic login resolves cleanly by (external_provider, external_sub)
+    res_me_linked = client.get("/v1/auth/me", headers=victim_hdr)
+    assert res_me_linked.status_code == 200
+    assert res_me_linked.json()["tenant_id"] == attacker_tid
+
+
 def test_full_frontend_crud_and_tier0_proposal_rollback(isolated_client):
     client, _ = isolated_client
     owner = _signup(client, "crud@acme.io", "Acme Ops")

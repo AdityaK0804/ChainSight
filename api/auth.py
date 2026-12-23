@@ -116,20 +116,67 @@ def verify_dynamic_jwt(
     return jwt.decode(token, signing_key.key, algorithms=["RS256"], options={"verify_aud": False})
 
 
-def _get_or_provision_dynamic_user(db: Session, claims: dict) -> UserAccountRecord:
-    sub = str(claims.get("sub") or "")
-    email = str(claims.get("email") or claims.get("verified_credentials", [{}])[0].get("email") or "").strip().lower()
+def _extract_verified_dynamic_identity(claims: dict) -> Tuple[str, str, str, bool]:
+    """Extract (provider, subject, email, email_is_verified) from a verified Dynamic.xyz JWT."""
+    sub = str(claims.get("sub") or "").strip()
+    if not sub:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Dynamic.xyz JWT missing required subject ('sub') claim.",
+        )
+
+    provider = "dynamic_xyz"
+    email = str(claims.get("email") or "").strip().lower()
+    email_verified = bool(claims.get("email_verified") is True)
+
+    verified_creds = claims.get("verified_credentials")
+    if isinstance(verified_creds, list):
+        for cred in verified_creds:
+            if not isinstance(cred, dict):
+                continue
+            cred_email = str(cred.get("email") or "").strip().lower()
+            if cred_email:
+                if not email:
+                    email = cred_email
+                if cred_email == email:
+                    email_verified = True
+                    break
+
     if not email:
         email = f"dynamic-{sub[:12]}@users.leadlock.local"
 
-    user = db.query(UserAccountRecord).filter_by(email=email).first()
+    return provider, sub, email, email_verified
+
+
+def _get_or_provision_dynamic_user(db: Session, claims: dict) -> UserAccountRecord:
+    """Resolve or provision a Dynamic.xyz user strictly by (external_provider, external_sub).
+
+    Never auto-links an external identity to an existing password/unverified account solely by email
+    to prevent pre-account-takeover attacks. Conflicting emails are rejected with HTTP 409 until
+    explicitly linked after verification.
+    """
+    provider, sub, email, email_verified = _extract_verified_dynamic_identity(claims)
+
+    # 1. Bind strictly by (provider, verified subject)
+    user = db.query(UserAccountRecord).filter_by(external_provider=provider, external_sub=sub).first()
     if user:
-        if not user.external_sub and sub:
-            user.external_provider = "dynamic_xyz"
-            user.external_sub = sub
-            db.commit()
+        if not user.is_active:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account inactive.")
         return user
 
+    # 2. Never auto-link by email onto an existing unlinked/unverified account!
+    existing_by_email = db.query(UserAccountRecord).filter_by(email=email).first()
+    if existing_by_email is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "An account with this email already exists and is not linked to this external identity. "
+                "Automatic email-based linking is disabled; sign in to the existing account and link "
+                "your external identity explicitly after email verification."
+            ),
+        )
+
+    # 3. Provision a brand-new isolated workspace bound exclusively to (provider, sub)
     tenant_id = f"ws-{uuid.uuid4().hex[:10]}"
     full_name = str(claims.get("given_name") or claims.get("name") or email.split("@")[0])
     db.add(WorkspaceRecord(tenant_id=tenant_id, name=f"{full_name}'s Workspace"))
@@ -137,12 +184,48 @@ def _get_or_provision_dynamic_user(db: Session, claims: dict) -> UserAccountReco
         email=email,
         full_name=full_name,
         password_hash="",
-        external_provider="dynamic_xyz",
+        email_verified=email_verified,
+        external_provider=provider,
         external_sub=sub,
         tenant_id=tenant_id,
         role="owner",
     )
     db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def link_dynamic_identity_to_user(db: Session, user: UserAccountRecord, claims: dict) -> UserAccountRecord:
+    """Explicitly link a verified Dynamic.xyz identity onto an authenticated, email-verified user."""
+    provider, sub, claim_email, claim_email_verified = _extract_verified_dynamic_identity(claims)
+
+    if not user.email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account email must be verified before linking an external identity.",
+        )
+    if not claim_email_verified or claim_email != user.email.strip().lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="External identity must carry a verified email matching the authenticated account.",
+        )
+
+    other = db.query(UserAccountRecord).filter_by(external_provider=provider, external_sub=sub).first()
+    if other is not None and other.id != user.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This external identity is already linked to another account.",
+        )
+
+    if user.external_sub and (user.external_provider != provider or user.external_sub != sub):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This account is already linked to a different external identity.",
+        )
+
+    user.external_provider = provider
+    user.external_sub = sub
     db.commit()
     db.refresh(user)
     return user
@@ -231,6 +314,8 @@ def get_auth_context(
                 user_id=user.id,
                 auth_method="dynamic_xyz",
             )
+        except HTTPException:
+            raise
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,

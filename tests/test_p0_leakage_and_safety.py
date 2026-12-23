@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 from api.database import create_db_engine, get_db, init_db
-from api.main import _ZOHO_SANDBOX, app
+from api.main import app, get_zoho_sandbox_transport
 from api.models import DecisionProposalRecord, ExecutionOutboxRecord, PurchaseOrderRecord, SKURecord, SupplierRecord
 from api.schemas import ProposalDecisionRequest
 from api.services.decisions import revalidate_and_decide_proposal, retry_proposal_execution
@@ -394,8 +394,9 @@ def test_approval_rejects_blocked_negative_excessive_stale_inventory_and_price_c
     finally:
         db.close()
 
-    pos_before = len(_ZOHO_SANDBOX.purchase_orders)
-    tr_before = len(_ZOHO_SANDBOX.transfer_orders)
+    zoho_sandbox = get_zoho_sandbox_transport(tid)
+    pos_before = len(zoho_sandbox.purchase_orders)
+    tr_before = len(zoho_sandbox.transfer_orders)
 
     res_blk = client.post(
         f"/v1/proposals/{blocked_id}/decide",
@@ -403,8 +404,8 @@ def test_approval_rejects_blocked_negative_excessive_stale_inventory_and_price_c
         json={"decision": "approved", "connector": "zoho_sandbox"},
     )
     assert res_blk.status_code == 409
-    assert len(_ZOHO_SANDBOX.purchase_orders) == pos_before
-    assert len(_ZOHO_SANDBOX.transfer_orders) == tr_before
+    assert len(zoho_sandbox.purchase_orders) == pos_before
+    assert len(zoho_sandbox.transfer_orders) == tr_before
 
     # 2. Create real pending proposal via email ingest
     ing = client.post(
@@ -490,8 +491,8 @@ def test_approval_rejects_blocked_negative_excessive_stale_inventory_and_price_c
     assert new_ver >= 2
 
     # Confirm ZERO external writes happened across ALL 6 rejected attempts!
-    assert len(_ZOHO_SANDBOX.purchase_orders) == pos_before
-    assert len(_ZOHO_SANDBOX.transfer_orders) == tr_before
+    assert len(zoho_sandbox.purchase_orders) == pos_before
+    assert len(zoho_sandbox.transfer_orders) == tr_before
 
     # Now buyer explicitly approves the exact new version + signature with confirm_price_change=True -> succeeds!
     r_ok = client.post(
@@ -509,7 +510,7 @@ def test_approval_rejects_blocked_negative_excessive_stale_inventory_and_price_c
     )
     assert r_ok.status_code == 200, r_ok.text
     assert r_ok.json()["status"] == "approved"
-    assert len(_ZOHO_SANDBOX.purchase_orders) == pos_before + 1
+    assert len(zoho_sandbox.purchase_orders) == pos_before + 1
 
     # Verify immutable decision trace captured creation, rejections, price change, and final execution
     trace_res = client.get(f"/v1/proposals/{pid}/trace", headers=hdr)

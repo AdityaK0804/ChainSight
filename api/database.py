@@ -43,6 +43,7 @@ class Base(DeclarativeBase):
 
 # Idempotent additive migrations for upgrading existing SQLite/Postgres databases safely
 _ADDITIVE_COLUMN_MIGRATIONS: Tuple[Tuple[str, str, str], ...] = (
+    ("ll_users", "email_verified", "BOOLEAN DEFAULT 0"),
     ("ll_skus", "category", "VARCHAR(100) DEFAULT 'General'"),
     ("ll_purchase_orders", "shipping_mode", "VARCHAR(64) DEFAULT 'Standard Class'"),
     ("ll_purchase_orders", "order_placed_at", "TIMESTAMP"),

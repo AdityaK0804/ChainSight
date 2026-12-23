@@ -30,11 +30,15 @@ class WorkspaceRecord(Base):
 
 class UserAccountRecord(Base):
     __tablename__ = "ll_users"
+    __table_args__ = (
+        UniqueConstraint("external_provider", "external_sub", name="uq_user_external_identity"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     email: Mapped[str] = mapped_column(String(200), unique=True, index=True)
     full_name: Mapped[str] = mapped_column(String(200), default="")
     password_hash: Mapped[str] = mapped_column(String(256), default="")
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     external_provider: Mapped[str | None] = mapped_column(String(40), nullable=True)
     external_sub: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True)

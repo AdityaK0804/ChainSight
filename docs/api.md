@@ -26,6 +26,7 @@ Three workspace roles control access:
 | `POST /v1/auth/signup` | Public | Provision a new tenant workspace and owner account; returns JWT |
 | `POST /v1/auth/login` | Public | Authenticate email/password; returns JWT |
 | `GET /v1/auth/me` | Any auth | Inspect active tenant, workspace name, role, and auth method |
+| `POST /v1/auth/link-dynamic` | Verified user | Explicitly link a verified Dynamic.xyz external identity onto an authenticated account |
 | `GET /v1/auth/members` | `owner` | List workspace users |
 | `POST /v1/auth/members` | `owner` | Add a workspace member with role `owner`, `buyer`, or `viewer` |
 | `GET /v1/auth/api-keys` | `owner` | List tenant API key prefixes, roles, and revocation status |

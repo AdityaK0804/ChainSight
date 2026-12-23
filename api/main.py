@@ -22,7 +22,7 @@ from .routers import auth as auth_router
 from .routers import connectors as connectors_router
 from .routers import decisions as decisions_router
 from .routers import inventory as inventory_router
-from .services.connectors import ZOHO_SANDBOX_TRANSPORT as _ZOHO_SANDBOX  # Backward-compatible test export
+from .services.connectors import get_zoho_sandbox_transport
 from .services.forecasting import get_forecaster  # Backward-compatible export
 
 
@@ -61,4 +61,4 @@ app.include_router(inventory_router.router)
 app.include_router(decisions_router.router)
 app.include_router(connectors_router.router)
 
-__all__ = ["app", "_ZOHO_SANDBOX", "get_forecaster"]
+__all__ = ["app", "get_zoho_sandbox_transport", "get_forecaster"]
