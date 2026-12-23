@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from typing import Dict, Optional
 
@@ -69,6 +70,9 @@ def resolve_connector(
     """Resolve an ERP connector without ever silently falling back from live mode to a mock transport."""
     if connector_override is not None:
         return connector_override
+
+    if os.getenv("LEADLOCK_LOCAL_ACTIONS_ONLY") == "1" and mode in {"zoho_live", "generic_webhook"}:
+        raise HTTPException(status_code=403, detail="External ERP writes are disabled on this public deployment.")
 
     if mode == "standalone_csv":
         return StandaloneCSVConnector()

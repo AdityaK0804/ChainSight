@@ -100,6 +100,18 @@ The React client lives in [web](web/). The public site at `/` and interactive sa
 - From `web/`, run `npm run build` and serve `dist/` with SPA fallback to `index.html`. Run `npx playwright install chromium` and `npm test` for browser checks, or set `PW_CHANNEL=chrome` to use installed Chrome. The tests start local servers on ports 5198 and 8028, use an isolated temporary SQLite database and simulate the blocked response to check the approval guard.
 - The signals and proposals APIs each return the most recent 50 records. The workbench can open direct links within this window. Rollback reverses a successful warehouse transfer, without cancelling separate supplier orders or freight.
 
+### Hosting the API
+
+The root Dockerfile builds the Rust extension and runs one FastAPI worker. Point a Docker web service at the repository root, use `/health` for readiness and configure these runtime settings in the host's secret manager.
+
+- `LEADLOCK_DATABASE_URL` takes the pooled PostgreSQL URL. For Neon use `sslmode=verify-full` and `sslrootcert=/etc/ssl/certs/ca-certificates.crt` in this image.
+- `LEADLOCK_JWT_SECRET` must be a stable, randomly generated secret of at least 32 characters. Rotating it ends existing sessions.
+- `LEADLOCK_CORS_ORIGINS` lists the allowed HTTPS frontend origins, separated by commas.
+- `LEADLOCK_LOCAL_ACTIONS_ONLY=1` keeps operations in the workspace or Zoho sandbox and disables external ERP dispatch. Set `VITE_LOCAL_ACTIONS_ONLY=true` alongside `VITE_API_URL` on the frontend for that configuration.
+- Mount a trusted offline model as `/etc/secrets/forecast.b64`. Encode the trained pickle with `base64.b64encode(zlib.compress(model_bytes, 9))` and set `LEADLOCK_MODEL_SHA256` to the lowercase SHA-256 hex digest of the original bytes. Only use artifacts trained and verified by the service operator. Keep the model, database URL and JWT secret out of Git and frontend builds.
+
+Verify `/health` reports the native kernel and model loaded before enabling the frontend API URL. Free services can sleep when idle, and the first sign-in may take longer. Use sample data for public trials.
+
 ## Limitations
 
 - **Nominal ML lift**: Under strict point-in-time history, nominal DataCo late-delivery AUC (0.7334) is comparable to a simple corridor/mode historical baseline (0.7416). Conformal adaptation provides its main gain during regime shocks, subject to transit-time adaptation lag.

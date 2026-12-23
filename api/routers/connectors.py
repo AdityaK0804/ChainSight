@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -69,6 +70,10 @@ def update_connector_config(
     db: Session = Depends(get_db),
 ):
     cfg = _get_or_create_connector_cfg(db, auth.tenant_id)
+    if os.getenv("LEADLOCK_LOCAL_ACTIONS_ONLY") == "1" and (
+        req.is_live_mode or req.zoho_access_token or req.outbound_webhook_url
+    ):
+        raise HTTPException(status_code=403, detail="Live ERP credentials and outbound URLs are disabled here.")
     cfg.connector_type = req.connector_type
     if req.zoho_org_id is not None:
         cfg.zoho_org_id = req.zoho_org_id.strip()

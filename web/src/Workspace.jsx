@@ -254,6 +254,15 @@ function Auth({ page, health }) {
   const google = Boolean(health?.dynamic_xyz_configured && dynamicEnvironment)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
+  const [waking, setWaking] = useState(false)
+  useEffect(() => {
+    if (busy !== 'form') {
+      setWaking(false)
+      return
+    }
+    const timer = setTimeout(() => setWaking(true), 4000)
+    return () => clearTimeout(timer)
+  }, [busy])
 
   useEffect(() => {
     const query = new URLSearchParams(window.location.search)
@@ -399,6 +408,12 @@ function Auth({ page, health }) {
                 {busy === 'form' ? 'Please wait…' : signup ? 'Create workspace' : 'Sign in with email'}
                 <ArrowRight size={17} />
               </button>
+              {waking && (
+                <p role="status" className="muted">
+                  The server may be waking up after inactivity. This can take about a minute. Please keep this
+                  tab open.
+                </p>
+              )}
             </form>
             <div className="ws-auth-divider">
               <span>or</span>

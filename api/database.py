@@ -18,8 +18,13 @@ def get_database_url() -> str:
 
 def create_db_engine(db_url: str | None = None):
     url = db_url or get_database_url()
+    # SQLAlchemy 2.1 defaults to psycopg3. The deployed driver is psycopg2.
+    if url.startswith(("postgres://", "postgresql://")):
+        url = "postgresql+psycopg2://" + url.split("://", 1)[1]
     connect_args = {"check_same_thread": False, "timeout": 15} if url.startswith("sqlite") else {}
-    eng = create_engine(url, connect_args=connect_args, future=True)
+    # Neon can suspend idle compute. Discard stale connections before a request starts.
+    pool = {"pool_pre_ping": True, "pool_size": 3, "max_overflow": 3} if url.startswith("postgresql") else {}
+    eng = create_engine(url, connect_args=connect_args, future=True, **pool)
     if url.startswith("sqlite"):
 
         @event.listens_for(eng, "connect")
@@ -43,7 +48,7 @@ class Base(DeclarativeBase):
 
 # Idempotent additive migrations for upgrading existing SQLite/Postgres databases safely
 _ADDITIVE_COLUMN_MIGRATIONS: Tuple[Tuple[str, str, str], ...] = (
-    ("ll_users", "email_verified", "BOOLEAN DEFAULT 0"),
+    ("ll_users", "email_verified", "BOOLEAN DEFAULT FALSE"),
     ("ll_skus", "category", "VARCHAR(100) DEFAULT 'General'"),
     ("ll_purchase_orders", "shipping_mode", "VARCHAR(64) DEFAULT 'Standard Class'"),
     ("ll_purchase_orders", "order_placed_at", "TIMESTAMP"),
@@ -53,7 +58,7 @@ _ADDITIVE_COLUMN_MIGRATIONS: Tuple[Tuple[str, str, str], ...] = (
     ("ll_purchase_orders", "forecast_model_version", "VARCHAR(80) DEFAULT ''"),
     ("ll_purchase_orders", "forecast_schema_version", "VARCHAR(40) DEFAULT ''"),
     ("ll_purchase_orders", "forecast_predicted_at", "TIMESTAMP"),
-    ("ll_purchase_orders", "feedback_closed", "BOOLEAN DEFAULT 0"),
+    ("ll_purchase_orders", "feedback_closed", "BOOLEAN DEFAULT FALSE"),
     ("ll_purchase_orders", "completed_at", "TIMESTAMP"),
     ("ll_receipts", "receipt_idempotency_key", "VARCHAR(128)"),
     ("ll_receipts", "received_at", "TIMESTAMP"),
@@ -65,7 +70,7 @@ _ADDITIVE_COLUMN_MIGRATIONS: Tuple[Tuple[str, str, str], ...] = (
     ("ll_decision_proposals", "input_snapshot_json", "JSON"),
     ("ll_execution_outbox", "lease_token", "VARCHAR(64)"),
     ("ll_execution_outbox", "lease_expires_at", "TIMESTAMP"),
-    ("ll_execution_outbox", "mirror_applied", "BOOLEAN DEFAULT 0"),
+    ("ll_execution_outbox", "mirror_applied", "BOOLEAN DEFAULT FALSE"),
 )
 
 

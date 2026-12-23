@@ -1,3 +1,4 @@
+import { localActionsOnly } from './shared'
 import DateTimePicker from './DateTimePicker'
 import React, { useState } from 'react'
 import {
@@ -1627,7 +1628,11 @@ function ConnectorConfig({ data, onSaved }) {
             ? connectorFields.filter(
                 ([key]) => !['zoho_access_token', 'webhook_signing_secret', 'is_live_mode'].includes(key),
               )
-            : connectorFields
+            : localActionsOnly
+              ? connectorFields.filter(
+                  ([key]) => !['zoho_access_token', 'is_live_mode', 'outbound_webhook_url'].includes(key),
+                )
+              : connectorFields
         }
         values={draft}
         setValues={(value) => {
@@ -1639,9 +1644,11 @@ function ConnectorConfig({ data, onSaved }) {
         <p>Sandbox only. No secrets or external requests are used.</p>
       ) : (
         <p className="muted">
-          Zoho token {data.has_zoho_access_token ? 'configured' : 'missing'} · Webhook secret{' '}
-          {data.has_webhook_signing_secret ? 'configured' : 'missing'}. Leave secret fields blank to keep
-          their current values.
+          {localActionsOnly
+            ? 'Only local actions and sandbox sync are enabled on this host. '
+            : 'Zoho token ' + (data.has_zoho_access_token ? 'configured' : 'missing') + ' · '}{' '}
+          Webhook secret {data.has_webhook_signing_secret ? 'configured' : 'missing'}. Leave secret fields
+          blank to keep their current values.
         </p>
       )}{' '}
       {draft.is_live_mode && (
@@ -1790,7 +1797,7 @@ function ZohoSync() {
               }}
               options={[
                 { value: 'zoho_sandbox', label: 'zoho_sandbox' },
-                { value: 'zoho_live', label: 'zoho_live', disabled: api.demo },
+                { value: 'zoho_live', label: 'zoho_live', disabled: api.demo || localActionsOnly },
               ]}
             />
           </label>

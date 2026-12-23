@@ -3,9 +3,10 @@ import { Sun, Moon, X } from 'lucide-react'
 export const BASE = (
   import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:8001' : '')
 ).replace(/\/+$/, '')
+export const localActionsOnly = import.meta.env.VITE_LOCAL_ACTIONS_ONLY === 'true'
 export const apiReference = BASE
   ? BASE + '/docs'
-  : 'https://github.com/AdityaK0804/ChainSight/blob/main/docs/api.md'
+  : 'https://github.com/AdityaK0804/LeadLock/blob/main/docs/api.md'
 export const getToken = () => sessionStorage.getItem('ll-token') || ''
 export function setToken(value) {
   if (value) sessionStorage.setItem('ll-token', value)

@@ -1,3 +1,4 @@
+import { localActionsOnly } from './shared'
 import Dropdown from './Dropdown'
 import { useState } from 'react'
 import {
@@ -80,7 +81,9 @@ function ConnectorField({ value, onChange, disabled, id }) {
         options={connectors.map(([value, label]) => ({
           value,
           label,
-          disabled: demo && value === 'zoho_live',
+          disabled: demo
+            ? value === 'zoho_live'
+            : localActionsOnly && ['zoho_live', 'generic_webhook'].includes(value),
         }))}
       />
     </label>
