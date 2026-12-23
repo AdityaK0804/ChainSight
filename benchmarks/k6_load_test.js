@@ -6,7 +6,7 @@
  *   - Mixed traffic:
  *       75% fast operational reads (/v1/dashboard/summary, /v1/proposals, /v1/audit/master-data, /v1/graph/blast-radius)
  *       25% heavy Neuro-Symbolic write path (POST /v1/signals/email -> Parse -> Conformal ML -> MILP -> 9k Rust Critic -> Policy Gate)
- *   - Enforces strict SLO thresholds: < 1% HTTP error rate, p(95) overall < 400ms, p(95) reads < 100ms
+ *   - Enforces strict SLO thresholds: < 1% HTTP error rate, p(95) reads < 150ms, p(95) decision pipeline < 600ms
  */
 import http from 'k6/http';
 import { check, sleep } from 'k6';

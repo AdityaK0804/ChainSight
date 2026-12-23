@@ -51,7 +51,7 @@ class ParsedSupplierSignal(BaseModel):
     evidence_spans: List[str] = Field(default_factory=list)
 
 
-_PO_PATTERN = re.compile(r"\b(PO[-\s#]?\d{2,4}(?:[-]\d{2,6})?|PO\d{3,8})\b", re.IGNORECASE)
+_PO_PATTERN = re.compile(r"\b(PO(?:[-\s#]+)?\d{2,8}(?:-\d{2,6})?)\b", re.IGNORECASE)
 _WEEKS_DELAY_PATTERN = re.compile(
     r"(?:delay(?:ed)?|delyed|delaid|slip(?:ped|ed|ping|s)?|push(?:ed|d)?\s*(?:back|out)?|late\s+by|postponed)\s*(?:by|for|about|approx\.?)?\s*(\d+)\s*(?:weeks?|wks?)",
     re.IGNORECASE,
@@ -277,8 +277,9 @@ def parse_supplier_email_deterministic(
 
     # 2. Cancellation or confirmation detection
     is_cancel = any(w in lower for w in _CANCEL_WORDS)
+    lower_without_no_delay = lower.replace("no delay", "")
     is_confirm = any(w in lower for w in _CONFIRM_WORDS) and not any(
-        w in lower for w in ("delay", "dely", "slip", "late", "push", "partial", "only ", "moved to", "revised")
+        w in lower_without_no_delay for w in ("delay", "dely", "slip", "late", "push", "partial", "only ", "moved to", "revised")
     )
 
     # 3. Relative ETA slip OR absolute calendar-date extraction
