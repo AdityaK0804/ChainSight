@@ -180,6 +180,7 @@ def record_receipt_and_close_feedback(
 
         # Mark closed BEFORE recomputing CUSUM so this PO is included in completed PO events
         po.feedback_closed = True
+        po.completed_at = _normalize_utc(po_recs[-1].received_at or po_recs[-1].recorded_at)
         db.flush()
 
         sup = db.query(SupplierRecord).filter_by(tenant_id=tenant_id, supplier_code=po.supplier_code).first()

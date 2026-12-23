@@ -166,11 +166,12 @@ def build_point_in_time_split(
     stats_late_sum: Dict[Tuple[str, str], float] = {}
     stats_delay_sum: Dict[Tuple[str, str], float] = {}
 
-    group_feature_bundles: List[Tuple[datetime, str, List[Tuple[RawOrderRow, OrderFeatureInput]]]] = []
+    group_feature_bundles: List[Tuple[datetime, datetime, str, List[Tuple[RawOrderRow, OrderFeatureInput]]]] = []
 
     for group_order_ts, gid, items in ordered_groups:
-        # Pop ONLY outcomes strictly completed before this group's earliest order timestamp.
-        # Because this group has not been pushed yet, no sibling line item can ever appear here.
+        # Pop ONLY outcomes strictly completed before this group's canonical placement timestamp.
+        # Never drain using a later sibling line's timestamp, so later siblings in group A
+        # cannot drain outcomes ahead of an earlier-placed group B.
         while pending_outcomes and pending_outcomes[0][0] < group_order_ts:
             _, _, key, g_late, g_delay = heapq.heappop(pending_outcomes)
             stats_count[key] = stats_count.get(key, 0.0) + 1.0
@@ -178,21 +179,11 @@ def build_point_in_time_split(
             stats_delay_sum[key] = stats_delay_sum.get(key, 0.0) + g_delay
 
         encoded_items: List[Tuple[RawOrderRow, OrderFeatureInput]] = []
-        # Track distinct (corridor, mode) outcome contributions for this order group
         group_key_delays: Dict[Tuple[str, str], List[float]] = defaultdict(list)
         group_key_lates: Dict[Tuple[str, str], List[int]] = defaultdict(list)
-        group_key_max_outcome: Dict[Tuple[str, str], datetime] = {}
+        group_completion_ts = max(r.outcome_ts for r in items)
 
         for r in items:
-            # Also drain any outcomes strictly earlier than this line item's order_ts
-            # (handles rare cases where a PO has multiple line items with slightly different timestamps,
-            # while STILL excluding `gid` itself since `gid` is only pushed after the loop!)
-            while pending_outcomes and pending_outcomes[0][0] < r.order_ts:
-                _, _, key, g_late, g_delay = heapq.heappop(pending_outcomes)
-                stats_count[key] = stats_count.get(key, 0.0) + 1.0
-                stats_late_sum[key] = stats_late_sum.get(key, 0.0) + g_late
-                stats_delay_sum[key] = stats_delay_sum.get(key, 0.0) + g_delay
-
             key = (r.corridor_region, r.shipping_mode)
             cnt = stats_count.get(key, 0.0)
             pit_late = (stats_late_sum.get(key, 0.0) + PIT_PRIOR_WEIGHT * PIT_PRIOR_LATE_RATE) / (
@@ -210,8 +201,8 @@ def build_point_in_time_split(
                 quantity=r.quantity,
                 unit_price=r.unit_price,
                 order_total=r.order_total,
-                order_month=r.order_ts.month,
-                order_dow=r.order_ts.weekday(),
+                order_month=group_order_ts.month,
+                order_dow=group_order_ts.weekday(),
                 pit_corridor_mode_late_rate=float(pit_late),
                 pit_corridor_mode_mean_delay=float(pit_delay),
                 pit_corridor_mode_count=float(cnt),
@@ -219,57 +210,53 @@ def build_point_in_time_split(
             encoded_items.append((r, inp))
             group_key_delays[key].append(r.delay_days)
             group_key_lates[key].append(r.is_late)
-            prev_max = group_key_max_outcome.get(key)
-            if prev_max is None or r.outcome_ts > prev_max:
-                group_key_max_outcome[key] = r.outcome_ts
 
-        # Push this order group's completed outcome ONCE per (order, corridor, mode) at its completion ts
+        # Push this order group's completed outcome ONCE per (order, corridor, mode) at group completion ts
         for key, dlist in group_key_delays.items():
             mean_d = float(sum(dlist) / len(dlist))
             late_f = 1.0 if any(x > 0 for x in group_key_lates[key]) else 0.0
-            heapq.heappush(pending_outcomes, (group_key_max_outcome[key], gid, key, late_f, mean_d))
+            heapq.heappush(pending_outcomes, (group_completion_ts, gid, key, late_f, mean_d))
 
-        group_feature_bundles.append((group_order_ts, gid, encoded_items))
+        group_feature_bundles.append((group_order_ts, group_completion_ts, gid, encoded_items))
 
     # 3. Group-disjoint & timestamp-disjoint split boundaries
-    total_rows = sum(len(b[2]) for b in group_feature_bundles)
+    total_rows = sum(len(b[3]) for b in group_feature_bundles)
     target_train_rows = int(total_rows * train_frac)
     target_cal_rows = int(total_rows * (train_frac + cal_frac))
 
-    train_bundles: List[Tuple[datetime, str, List[Tuple[RawOrderRow, OrderFeatureInput]]]] = []
-    cal_bundles: List[Tuple[datetime, str, List[Tuple[RawOrderRow, OrderFeatureInput]]]] = []
-    test_bundles: List[Tuple[datetime, str, List[Tuple[RawOrderRow, OrderFeatureInput]]]] = []
+    train_bundles: List[Tuple[datetime, datetime, str, List[Tuple[RawOrderRow, OrderFeatureInput]]]] = []
+    cal_bundles: List[Tuple[datetime, datetime, str, List[Tuple[RawOrderRow, OrderFeatureInput]]]] = []
+    test_bundles: List[Tuple[datetime, datetime, str, List[Tuple[RawOrderRow, OrderFeatureInput]]]] = []
 
     cum_rows = 0
     n_groups = len(group_feature_bundles)
     idx = 0
 
-    # Fill train split snapping to strict timestamp boundary
+    # Fill train split snapping to strict canonical timestamp boundary
     while idx < n_groups - 2:
         b = group_feature_bundles[idx]
         train_bundles.append(b)
-        cum_rows += len(b[2])
+        cum_rows += len(b[3])
         idx += 1
         if cum_rows >= target_train_rows:
-            # Advance past any groups sharing the exact same order_ts so timestamps never straddle boundary
             last_ts = b[0]
             while idx < n_groups - 2 and group_feature_bundles[idx][0] == last_ts:
                 train_bundles.append(group_feature_bundles[idx])
-                cum_rows += len(group_feature_bundles[idx][2])
+                cum_rows += len(group_feature_bundles[idx][3])
                 idx += 1
             break
 
-    # Fill cal split snapping to strict timestamp boundary
+    # Fill cal split snapping to strict canonical timestamp boundary
     while idx < n_groups - 1:
         b = group_feature_bundles[idx]
         cal_bundles.append(b)
-        cum_rows += len(b[2])
+        cum_rows += len(b[3])
         idx += 1
         if cum_rows >= target_cal_rows:
             last_ts = b[0]
             while idx < n_groups - 1 and group_feature_bundles[idx][0] == last_ts:
                 cal_bundles.append(group_feature_bundles[idx])
-                cum_rows += len(group_feature_bundles[idx][2])
+                cum_rows += len(group_feature_bundles[idx][3])
                 idx += 1
             break
 
@@ -280,27 +267,25 @@ def build_point_in_time_split(
     train_cutoff_ts = cal_bundles[0][0]
     cal_cutoff_ts = test_bundles[0][0]
 
-    # 4. Embargo rows whose outcomes occur at or after the split cutoff (not yet observable at fit time!)
+    # 4. Embargo entire groups whose group completion timestamp occurs at or after the split cutoff
     train_pairs: List[Tuple[RawOrderRow, OrderFeatureInput]] = []
     embargoed_train_rows = 0
-    for _, _, items in train_bundles:
-        for pair in items:
-            if pair[0].outcome_ts < train_cutoff_ts:
-                train_pairs.append(pair)
-            else:
-                embargoed_train_rows += 1
+    for _, group_completion_ts, _, items in train_bundles:
+        if group_completion_ts < train_cutoff_ts:
+            train_pairs.extend(items)
+        else:
+            embargoed_train_rows += len(items)
 
     cal_pairs: List[Tuple[RawOrderRow, OrderFeatureInput]] = []
     embargoed_cal_rows = 0
-    for _, _, items in cal_bundles:
-        for pair in items:
-            if pair[0].outcome_ts < cal_cutoff_ts:
-                cal_pairs.append(pair)
-            else:
-                embargoed_cal_rows += 1
+    for _, group_completion_ts, _, items in cal_bundles:
+        if group_completion_ts < cal_cutoff_ts:
+            cal_pairs.extend(items)
+        else:
+            embargoed_cal_rows += len(items)
 
     test_pairs: List[Tuple[RawOrderRow, OrderFeatureInput]] = []
-    for _, _, items in test_bundles:
+    for _, _, _, items in test_bundles:
         test_pairs.extend(items)
 
     if not train_pairs or not cal_pairs or not test_pairs:

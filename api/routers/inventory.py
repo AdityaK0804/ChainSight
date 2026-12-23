@@ -395,11 +395,26 @@ def create_order(
     auth: AuthContext = Depends(require_roles("owner", "buyer")),
     db: Session = Depends(get_db),
 ):
+    from ..services.forecasting import score_and_persist_po_forecast
+
     if db.query(PurchaseOrderRecord).filter_by(tenant_id=auth.tenant_id, po_number=req.po_number).first():
         raise HTTPException(status_code=409, detail="PO number already exists in workspace.")
     payload = req.model_dump(exclude_none=True)
     row = PurchaseOrderRecord(tenant_id=auth.tenant_id, **payload)
     db.add(row)
+    db.flush()
+
+    sku = db.query(SKURecord).filter_by(tenant_id=auth.tenant_id, sku=row.sku).first()
+    sup = db.query(SupplierRecord).filter_by(tenant_id=auth.tenant_id, supplier_code=row.supplier_code).first()
+    score_and_persist_po_forecast(
+        db=db,
+        tenant_id=auth.tenant_id,
+        po=row,
+        sku=sku,
+        sup=sup,
+        as_of_ts=row.order_placed_at,
+        source="order_placement",
+    )
     db.commit()
     db.refresh(row)
     return _serialize_order(row)

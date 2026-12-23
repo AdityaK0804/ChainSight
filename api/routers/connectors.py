@@ -203,6 +203,9 @@ async def receive_erp_webhook(
             if "shipping_mode" in data:
                 po.shipping_mode = str(data["shipping_mode"])
         else:
+            from ..models import SupplierRecord
+            from ..services.forecasting import score_and_persist_po_forecast
+
             po = PurchaseOrderRecord(
                 tenant_id=tenant_id,
                 po_number=po_num,
@@ -217,6 +220,18 @@ async def receive_erp_webhook(
                 status=str(data.get("status", "open")),
             )
             db.add(po)
+            db.flush()
+            sku_row = db.query(SKURecord).filter_by(tenant_id=tenant_id, sku=po.sku).first()
+            sup_row = db.query(SupplierRecord).filter_by(tenant_id=tenant_id, supplier_code=po.supplier_code).first()
+            score_and_persist_po_forecast(
+                db=db,
+                tenant_id=tenant_id,
+                po=po,
+                sku=sku_row,
+                sup=sup_row,
+                as_of_ts=po.order_placed_at,
+                source="order_placement",
+            )
         result = {"po_number": po_num, "synced": True}
 
     elif event_type == "stock_adjustment":
