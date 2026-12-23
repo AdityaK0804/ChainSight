@@ -106,9 +106,9 @@ All results below are generated directly from [benchmarks/results/benchmark_repo
 
 ### 1. Point-in-Time Prospective Forecasting (Group-Disjoint Splits + Label Embargo)
 
-- **Zero leakage controls**: Event-driven min-heap history from completed orders strictly before `order_ts` (`outcome_ts < order_ts`), zero sibling-line leakage within an `Order ID`/`PO`, strict group-disjoint chronological splits, label embargo (`outcome_ts >= split_cutoff_ts` excluded from train/cal), invalid/inverted timestamps quarantined (never defaulted to a synthetic date), single typed `OrderFeatureInput` + train-fitted `FeatureEncoder` (`v2.0-pit-12`).
+- **Point-in-time leakage controls**: Event-driven min-heap history from completed orders strictly before each group's canonical placement timestamp (`outcome_ts < group_order_ts`), zero sibling-line leakage within an `Order ID`/`PO`, strict group-disjoint chronological splits, group-level label embargo (`group_completion_ts >= split_cutoff_ts` excluded from train/cal), invalid/inverted timestamps quarantined (never defaulted to a synthetic date), single typed `OrderFeatureInput` + train-fitted `FeatureEncoder` (`v2.0-pit-12`).
 - **DataCo SHA-256**: `fa6d022ed437...8480aa6` (`103,095` train / `33,974` cal / `34,552` test line items; `34,385 / 11,290 / 16,839` distinct orders; `565` train & `579` cal rows embargoed; `7,754` canceled/fraud quarantined).
-- **USAID SCMS SHA-256**: `918b992dd3e8...8c6a8673` (`2,585` train / `636` cal / `915` test line items; `1,748 / 373 / 292` distinct vendor POs; `174` train & `277` cal embargoed; `5,737` quarantined — `5,404` RDC stock draws without vendor PO date, `328` missing PO date, `5` inverted dates).
+- **USAID SCMS SHA-256**: `918b992dd3e8...8c6a8673` (`2,561` train / `634` cal / `915` test line items; `1,745 / 372 / 292` distinct vendor POs; `198` train & `279` cal rows embargoed; `5,737` quarantined — `5,404` RDC stock draws without vendor PO date, `328` missing PO date, `5` inverted dates).
 
 | Dataset & Model *(Evaluated on Identical Held-Out PIT Split)* | Test Line Items (Distinct Orders) | P50 MAE (d) | ROC-AUC | PR-AUC | Brier | ECE | Nominal Cov |
 | :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -116,15 +116,15 @@ All results below are generated directly from [benchmarks/results/benchmark_repo
 | **DataCo** · RandomForest *(same PIT features)* | `34,552` (`16,839`) | `0.9999` | `0.7379` | `0.8330` | `0.1900` | `0.0248` | `95.57%` |
 | **DataCo** · Leadlock Conformal LightGBM *(line / order)* | `34,552` (`16,839`) | `0.9837` / `0.9873` | `0.7334` / `0.7330` | `0.7719` / `0.7748` | `0.1899` | `0.0102` | `96.21%` |
 | **SCMS B2B** · PIT Historical Rate / MA Baseline | `915` (`292`) | `2.1607` | `0.5105` | `0.0312` | `0.0309` | `0.0840` | `98.58%` |
-| **SCMS B2B** · RandomForest *(same PIT features)* | `915` (`292`) | `2.4540` | `0.4512` | `0.0896` | `0.0234` | `0.0375` | `93.44%` |
-| **SCMS B2B** · Leadlock Conformal LightGBM *(line / order)* | `915` (`292`) | `0.2209` / `0.2171` | `0.5290` / `0.7183` | `0.0470` / `0.0865` | `0.0209` | `0.0028` | `90.27%` |
+| **SCMS B2B** · RandomForest *(same PIT features)* | `915` (`292`) | `1.2500` | `0.5066` | `0.0266` | `0.0213` | `0.0124` | `93.66%` |
+| **SCMS B2B** · Leadlock Conformal LightGBM *(line / order)* | `915` (`292`) | `0.2447` / `0.2979` | `0.5047` / `0.6221` | `0.0222` / `0.1011` | `0.0216` | `0.0135` | `87.65%` |
 
 **Delayed-Label Online ACI Shock Replay** *(outcomes enter ACI strictly at shifted `outcome_ts`, NOT immediately at order placement)*:
 
 | Dataset (Shock Injected) | Static CP Under Shock | Delayed ACI Overall Post-Shock | Delayed ACI Post-Adaptation | Adaptation Lag | Width Pre → Post |
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | **DataCo** (`+3.5d`) | `15.61%` | `82.53%` *(order `83.78%`)* | **`85.70%`** | `6.61d` (`373` orders) | `1.44d → 4.79d` |
-| **USAID SCMS** (`+14.0d`) | `2.91%` | `68.67%` *(order `60.83%`)* | **`98.61%`** | `124.0d` (`145` orders) | `1.12d → 14.14d` |
+| **USAID SCMS** (`+14.0d`) | `1.09%` | `63.57%` *(order `65.44%`)* | **`67.31%`** | `27.0d` (`61` orders) | `0.83d → 15.52d` |
 
 - **Page's CUSUM Drift Early Warning** (`200` controlled trials, `+2.5d` step shift): **`100.0%`** detection, **`0.0%`** false alarms, **`13.43`** orders earlier (median `13.0`) than a 20-order rolling average.
 
@@ -158,8 +158,8 @@ All results below are generated directly from [benchmarks/results/benchmark_repo
 ### 4. Rust `PyO3` Parity & Live Grafana k6 Load Test
 
 - **Compiled Rust `PyO3` vs. Pure Python** (`3` scenarios × `5` repeats = `15` paired runs, `10,000` rollouts each, matched seeds):
-  - Python median **`603.68 ms`** (`mean 596.29 ± 75.86 ms`) → Rust median **`25.91 ms`** (`mean 25.33 ± 3.48 ms`)
-  - Speedup: **`23.38×` median** (`range 23.20×–24.22×`), mean cost parity **`0.168%`** (`max 0.422%`), max stockout probability diff **`0.0009`**.
+  - Python median **`606.19 ms`** (`mean 596.19 ± 74.91 ms`) → Rust median **`25.91 ms`** (`mean 25.58 ± 3.20 ms`)
+  - Speedup: **`23.45×` median** (`range 20.14×–24.19×`), mean cost parity **`0.168%`** (`max 0.422%`), max stockout probability diff **`0.0009`**.
 - **Grafana k6 Load Test** (`k6 v2.4.0`, `4 vCPU Linux`, `ramping-vus` up to `12` VUs, 75% reads / 25% full Neuro-Symbolic + 9k Rust Critic pipeline; SQLite WAL):
 
 | Profile | Throughput | Read Latency (`p50 / p95`) | Decision Pipeline (`p50 / p95`) | Error Rate | Threshold Status (`read p95<150ms`, `dec p95<600ms`, `err<1%`) |
@@ -180,7 +180,7 @@ VIRTUAL_ENV=$(pwd)/.venv .venv/bin/maturin develop --release --manifest-path rus
 # 2. Train versioned offline forecaster artifact (API never retrains inside requests)
 .venv/bin/python scripts/train_forecaster.py
 
-# 3. Run all 31 unit, leakage, critic, revalidation, outbox, RBAC, webhook & concurrency tests
+# 3. Run all 36 unit, leakage, critic, revalidation, outbox/lease/fencing, RBAC & webhook tests
 .venv/bin/pytest -v tests/
 
 # 4. Run full reproducible benchmark suite (writes benchmarks/results/benchmark_report.json)
@@ -198,8 +198,8 @@ VIRTUAL_ENV=$(pwd)/.venv .venv/bin/maturin develop --release --manifest-path rus
 
 ## Honest Scope, Failures & Limitations
 
-1. **Nominal ML lift vs. simple PIT baselines**: Once all future/same-order history leakage and unavailable fields are removed, DataCo's nominal late-delivery AUC (`0.7334`) is comparable to a simple point-in-time corridor/mode historical baseline (`0.7416`) and RandomForest (`0.7379`). On SCMS vendor POs, LightGBM cuts MAE sharply (`0.22d` vs `2.16d` historical) and lowers ECE (`0.0028` vs `0.0840`), though the very low 2014–2015 late rate makes line-item PR-AUC noisy (`0.0470`). Online ACI's genuine value is **distribution-shock recovery**, subject to real transit-time **adaptation lag** (`6.6d` on DataCo, `124d` on multi-month SCMS ocean/air POs).
-2. **Unmet k6 read p95 threshold under SQLite WAL**: While 2-worker optimization cut read p95 by `72.4%` (`651.34 ms → 179.76 ms`) and decision p95 to `394.94 ms` (`0.0%` errors), `read p95 = 179.76 ms` still exceeds the `< 150 ms` k6 SLO under concurrent SQLite WAL writes on 4 vCPUs (moving to PostgreSQL with connection pooling or isolating heavy CPU workers is needed to clear `< 150 ms`).
-3. **Simulated replay vs. production ROI**: The 365-day replay uses empirical DataCo delay pools paired with synthetic SKU economics and injected disruption emails; live financial ROI depends on real tenant margins, MOQs, and supplier SLAs.
-4. **Offline deterministic NLP vs. live LLM**: Parser benchmarks test the offline deterministic parser only (`live_llm_evaluated: false`). Setting `GEMINI_API_KEY` or `OPENAI_API_KEY` enables LLM extraction on free-form threads, protected by the pre-LLM prompt-injection shield.
-5. **External ERP live mode**: `zoho_sandbox` uses an in-memory mock transport explicitly isolated from `zoho_live`; live Zoho OAuth credentials were not tested against Zoho's production servers in CI.
+1. **Nominal ML lift vs. simple PIT baselines**: Under point-in-time completed-only history and live-available features, DataCo's nominal late-delivery AUC (`0.7334`) is comparable to a simple PIT corridor/mode historical baseline (`0.7416`) and RandomForest (`0.7379`). On SCMS vendor POs, LightGBM cuts MAE sharply (`0.24d` vs `2.16d` historical / `1.25d` RF), though the sparse 2014–2015 late rate makes line-item ROC/PR-AUC noisy (`0.5047 / 0.0222`; distinct-order `0.6221 / 0.1011`). Online ACI's primary benefit is **distribution-shock recovery**, subject to real transit-time **adaptation lag** (`6.61d` on DataCo, `27.0d` on SCMS). Note also that offline datasets can still contain unrecorded upstream business metadata not observable in CSV timestamps; point-in-time controls enforce temporal ordering over the columns present rather than guaranteeing universal zero leakage for arbitrary unseen data sources.
+2. **Outbox delivery semantics vs. live third-party ERPs**: Atomic CAS lease + fencing tokens guarantee at-most-once local mirror mutation (`ll_skus.warehouse_balances`) and prevent concurrent duplicate dispatches. However, we do **not** claim universal production exactly-once delivery against arbitrary external ERPs: if a worker crashes after a remote write succeeds before local commit, replaying the outbox row after lease expiry only deduplicates remotely if the downstream ERP enforces `X-Idempotency-Key` (live Zoho Inventory has not been verified to honor custom idempotency headers natively, so production Zoho recovery requires a lookup/reconciliation step before replay).
+3. **Unmet k6 read p95 threshold under SQLite WAL**: While 2-worker optimization cut read p95 by `72.4%` (`651.34 ms → 179.76 ms`) and decision p95 to `394.94 ms` (`0.0%` errors), `read p95 = 179.76 ms` still exceeds the `< 150 ms` k6 SLO under concurrent SQLite WAL writes on 4 vCPUs (PostgreSQL pooling or worker isolation is required to clear `< 150 ms`).
+4. **Simulated replay vs. production ROI**: The 365-day replay uses empirical DataCo delay pools paired with synthetic SKU economics and injected disruption emails; live financial ROI depends on real tenant margins, MOQs, and supplier SLAs.
+5. **Offline deterministic NLP vs. live LLM & Sandbox vs. Live Zoho**: Parser benchmarks evaluate deterministic offline NLP only (`live_llm_evaluated: false`). `zoho_sandbox` uses an in-memory mock transport explicitly isolated from `zoho_live`; live Zoho OAuth credentials were not tested against Zoho's production servers in CI.

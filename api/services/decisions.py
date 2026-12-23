@@ -192,10 +192,10 @@ async def ingest_email_and_propose(
     pol_row = get_or_create_policy(db, tenant_id)
     bandit = load_bandit(pol_row)
 
-    # 1. Unified Point-in-Time Forecast (offloaded to threadpool; persisted exact q90/margin/bound)
+    # 1. Unified Point-in-Time Forecast (offloaded to threadpool; freezes v1 baseline or versions email rescore)
     now_utc = datetime.now(timezone.utc)
     delay_pred, feat_input = await asyncio.to_thread(
-        score_and_persist_po_forecast, db, tenant_id, po, sku, sup, now_utc
+        score_and_persist_po_forecast, db, tenant_id, po, sku, sup, now_utc, "supplier_email_rescore"
     )
 
     daily_dem = float(sku.daily_demand if sku else 8.0)
@@ -743,8 +743,10 @@ async def retry_proposal_execution(
     actor_email: str,
     proposal_id: int,
     connector_override: Optional[BaseERPConnector] = None,
+    lease_ttl_seconds: int = 60,
+    now_fn=None,
 ) -> Dict[str, Any]:
-    """Reconcile & retry pending/failed_retryable/crashed in_flight outbox actions without duplicating writes."""
+    """Reconcile & retry pending/failed_retryable/expired in_flight outbox actions without duplicating local writes."""
     prop = db.query(DecisionProposalRecord).filter_by(id=proposal_id, tenant_id=tenant_id).first()
     if not prop:
         raise HTTPException(status_code=404, detail="Proposal not found.")
@@ -770,12 +772,22 @@ async def retry_proposal_execution(
             "erp_writebacks": prop.erp_writeback_log,
         }
 
-    all_ok, writebacks = await execute_outbox_for_proposal(
-        db, prop, outbox_items, connector_override=connector_override
-    )
+    kwargs: Dict[str, Any] = {
+        "connector_override": connector_override,
+        "lease_ttl_seconds": lease_ttl_seconds,
+    }
+    if now_fn is not None:
+        kwargs["now_fn"] = now_fn
+
+    all_ok, writebacks = await execute_outbox_for_proposal(db, prop, outbox_items, **kwargs)
+    in_flight_rejected = any(w.get("in_flight_rejected") for w in writebacks[-len(outbox_items) :])
+
     if all_ok:
         prop.status = "approved" if prop.approved_plan_signature else "auto_executed"
         prop.execution_status = "completed"
+    elif in_flight_rejected:
+        # Another worker currently holds an active unexpired lease — do NOT overwrite proposal state
+        pass
     else:
         prop.status = "execution_failed"
         prop.execution_status = "failed_retryable"
@@ -784,15 +796,16 @@ async def retry_proposal_execution(
         db=db,
         tenant_id=tenant_id,
         proposal_id=prop.id,
-        stage="execution_reconciled" if all_ok else "execution_retry_failed",
+        stage="execution_reconciled" if all_ok else ("execution_in_flight_rejected" if in_flight_rejected else "execution_retry_failed"),
         actor_email=actor_email,
-        erp_result={"all_ok": all_ok, "retried_count": len(outbox_items), "writebacks": writebacks},
+        erp_result={"all_ok": all_ok, "in_flight_rejected": in_flight_rejected, "retried_count": len(outbox_items), "writebacks": writebacks},
     )
     db.commit()
     return {
         "proposal_id": prop.id,
         "status": prop.status,
         "execution_status": prop.execution_status,
+        "in_flight_rejected": in_flight_rejected,
         "retried_count": len(outbox_items),
         "erp_writebacks": writebacks,
     }

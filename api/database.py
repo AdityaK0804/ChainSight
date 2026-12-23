@@ -53,6 +53,7 @@ _ADDITIVE_COLUMN_MIGRATIONS: Tuple[Tuple[str, str, str], ...] = (
     ("ll_purchase_orders", "forecast_schema_version", "VARCHAR(40) DEFAULT ''"),
     ("ll_purchase_orders", "forecast_predicted_at", "TIMESTAMP"),
     ("ll_purchase_orders", "feedback_closed", "BOOLEAN DEFAULT 0"),
+    ("ll_purchase_orders", "completed_at", "TIMESTAMP"),
     ("ll_receipts", "receipt_idempotency_key", "VARCHAR(128)"),
     ("ll_receipts", "received_at", "TIMESTAMP"),
     ("ll_decision_proposals", "plan_version", "INTEGER DEFAULT 1"),
@@ -61,6 +62,9 @@ _ADDITIVE_COLUMN_MIGRATIONS: Tuple[Tuple[str, str, str], ...] = (
     ("ll_decision_proposals", "execution_status", "VARCHAR(32) DEFAULT 'not_started'"),
     ("ll_decision_proposals", "approved_plan_signature", "VARCHAR(64) DEFAULT ''"),
     ("ll_decision_proposals", "input_snapshot_json", "JSON"),
+    ("ll_execution_outbox", "lease_token", "VARCHAR(64)"),
+    ("ll_execution_outbox", "lease_expires_at", "TIMESTAMP"),
+    ("ll_execution_outbox", "mirror_applied", "BOOLEAN DEFAULT 0"),
 )
 
 

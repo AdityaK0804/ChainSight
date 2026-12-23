@@ -122,8 +122,30 @@ class PurchaseOrderRecord(Base):
     forecast_schema_version: Mapped[str] = mapped_column(String(40), default="")
     forecast_predicted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     feedback_closed: Mapped[bool] = mapped_column(Boolean, default=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     order_placed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class POForecastVersionRecord(Base):
+    """Append-only versioned forecasts per PO: v1 order-placement bound is frozen for ACI; rescores are versioned separately."""
+
+    __tablename__ = "ll_po_forecast_versions"
+    __table_args__ = (UniqueConstraint("tenant_id", "po_number", "version", name="uq_tenant_po_fc_ver"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    po_number: Mapped[str] = mapped_column(String(64), index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    source: Mapped[str] = mapped_column(String(48), default="order_placement")  # order_placement | supplier_email_rescore
+    is_aci_baseline_frozen: Mapped[bool] = mapped_column(Boolean, default=False)
+    raw_q90_delay: Mapped[float] = mapped_column(Float)
+    conformal_margin: Mapped[float] = mapped_column(Float)
+    p90_bound: Mapped[float] = mapped_column(Float)
+    late_probability: Mapped[float] = mapped_column(Float)
+    model_version: Mapped[str] = mapped_column(String(80), default="")
+    feature_schema_version: Mapped[str] = mapped_column(String(40), default="")
+    predicted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
 class ReceiptRecord(Base):
@@ -193,7 +215,7 @@ class DecisionProposalRecord(Base):
 
 
 class ExecutionOutboxRecord(Base):
-    """Durable transactional outbox guaranteeing at-most-once external ERP write-backs."""
+    """Durable transactional outbox with atomic CAS lease & fencing token for single local finalization."""
 
     __tablename__ = "ll_execution_outbox"
     __table_args__ = (UniqueConstraint("tenant_id", "idempotency_key", name="uq_outbox_tenant_idem"),)
@@ -206,6 +228,9 @@ class ExecutionOutboxRecord(Base):
     idempotency_key: Mapped[str] = mapped_column(String(128))
     payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(32), default="pending")  # pending | in_flight | succeeded | failed_retryable | dead_letter
+    lease_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    mirror_applied: Mapped[bool] = mapped_column(Boolean, default=False)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     max_attempts: Mapped[int] = mapped_column(Integer, default=5)
     external_reference_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
