@@ -1,8 +1,14 @@
 # Leadlock
 
+**Live Demo:** https://leadlock-one.vercel.app
+
 Leadlock is a supply-chain decision engine that converts unstructured supplier delay updates into constraint-checked warehouse transfers, backup split purchase orders, and freight expedites.
 
 For example, when a supplier emails that PO-2026-0891 is delayed 14 days with 40 of 100 units shipping now and a unit price increase from \$28.50 to \$30.00, Leadlock parses the message, computes a point-in-time upper delay bound, solves an exact recovery plan across warehouses and backup suppliers, stress-tests donor stockout risk in a compiled Rust simulator, enforces approval on price or high-risk changes, and dispatches writes through a lease-fenced outbox.
+
+![Leadlock Product Overview](docs/assets/leadlock-landing.png)
+
+![Leadlock Operations Control Tower](docs/assets/leadlock-dashboard.png)
 
 ## Key Results
 
@@ -78,13 +84,11 @@ VIRTUAL_ENV=$(pwd)/.venv .venv/bin/maturin develop --release --manifest-path rus
 
 ## Website and Operations Control Plane
 
-[Leadlock](https://leadlock-one.vercel.app) · [Interactive demo](https://leadlock-one.vercel.app/preview) · [Customer documentation](https://leadlock-one.vercel.app/docs)
-
 The React client lives in [web](web/). The public site at `/` and interactive sandbox at `/preview` work without an API. The sandbox runs the workspace UI against a simulated client with per-tab session storage. Use sample data only. Reset demo restores the original records. Try Inbox Triage → Partial shipment → Process signal → open and approve the proposal → record 40 and 60 units for PO-2026-0891 using separate receipt keys. Decisions, learning, sync, and team access are illustrative. Demo keys have no privileges and no ERP requests are sent. Use text-based PDFs, TXT, CSV, or pasted text in the sandbox. Sign in at `/login` or create a workspace at `/signup` to use real tenant data.
 
 ### Local setup
 
-1. Set up the Python environment and Rust extension as shown above. Download [DataCo v3](https://data.mendeley.com/datasets/8gx2fvg2k6/3) to `data/DataCoSupplyChainDataset.csv` and run the offline training command above. The model is required for the health endpoint and forecast-backed workflows. The native extension and training artifacts stay local.
+1. Set up the Python environment and Rust extension as shown above. Download [DataCo V5](https://data.mendeley.com/datasets/8gx2fvg2k6/5) to `data/DataCoSupplyChainDataset.csv` and run the offline training command above. The model is required for the health endpoint and forecast-backed workflows. The native extension and training artifacts stay local.
 2. From the project root, activate the virtual environment and run `python -m uvicorn api.main:app --port 8001`. On Windows you can use `.venv/Scripts/python.exe -m uvicorn api.main:app --port 8001` directly. Check [health](http://localhost:8001/health) for the model and Rust kernel status.
 3. In a second terminal with Node.js 22.12+ installed, run `cd web`, `npm ci` and `npm run dev`. Open [Leadlock](http://localhost:5173). To try a local decision, create a workspace, seed demo data, then choose **Inbox Triage → Partial shipment → Process signal** with Standalone CSV selected.
 4. To add a system, use **ERP Connectors** for CSV or Zoho, or configure signed webhook events. The Zoho sandbox uses a mock transport. The pull endpoint reports counts and samples. Map other ERP fields to the documented events or use a scoped key from **Team & API Keys** with the [REST API](http://localhost:8001/docs). Keep tenant keys on your server.
@@ -106,6 +110,6 @@ The React client lives in [web](web/). The public site at `/` and interactive sa
 
 ## Documentation
 
-- [docs/architecture.md](docs/architecture.md) — Component diagrams, failure-path sequence, and directory layout
-- [docs/api.md](docs/api.md) — Authentication modes, RBAC matrix, and full REST/webhook reference
-- [docs/benchmarks.md](docs/benchmarks.md) — Dataset checksums, same-split baselines, 5-seed replay tables, and k6 load test details
+- [docs/architecture.md](docs/architecture.md): Component diagrams, failure-path sequence, and directory layout
+- [docs/api.md](docs/api.md): Authentication modes, RBAC matrix, and full REST/webhook reference
+- [docs/benchmarks.md](docs/benchmarks.md): Dataset checksums, same-split baselines, 5-seed replay tables, and k6 load test details

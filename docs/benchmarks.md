@@ -39,12 +39,12 @@ Splits enforce strict temporal and group boundaries:
 
 | Dataset & Model | P50 MAE (d) | ROC-AUC / PR-AUC | Brier / ECE / Nominal Cov |
 | :--- | :--- | :--- | :--- |
-| DataCo — PIT Historical Rate / MA | 0.9846 | 0.7416 / 0.8348 | 0.1883 / 0.0060 / 91.08% |
-| DataCo — RandomForest (same PIT) | 0.9999 | 0.7379 / 0.8330 | 0.1900 / 0.0248 / 95.57% |
-| DataCo — Conformal LightGBM (line / order) | 0.9837 / 0.9873 | 0.7334 / 0.7719 (order 0.7330 / 0.7748) | 0.1899 / 0.0102 / 96.21% |
-| SCMS B2B — PIT Historical Rate / MA | 2.1607 | 0.5105 / 0.0312 | 0.0309 / 0.0840 / 98.58% |
-| SCMS B2B — RandomForest (same PIT) | 1.2500 | 0.5066 / 0.0266 | 0.0213 / 0.0124 / 93.66% |
-| SCMS B2B — Conformal LightGBM (line / order) | 0.2447 / 0.2979 | 0.5047 / 0.0222 (order 0.6221 / 0.1011) | 0.0216 / 0.0135 / 87.65% |
+| DataCo: PIT Historical Rate / MA | 0.9846 | 0.7416 / 0.8348 | 0.1883 / 0.0060 / 91.08% |
+| DataCo: RandomForest (same PIT) | 0.9999 | 0.7379 / 0.8330 | 0.1900 / 0.0248 / 95.57% |
+| DataCo: Conformal LightGBM (line / order) | 0.9837 / 0.9873 | 0.7334 / 0.7719 (order 0.7330 / 0.7748) | 0.1899 / 0.0102 / 96.21% |
+| SCMS B2B: PIT Historical Rate / MA | 2.1607 | 0.5105 / 0.0312 | 0.0309 / 0.0840 / 98.58% |
+| SCMS B2B: RandomForest (same PIT) | 1.2500 | 0.5066 / 0.0266 | 0.0213 / 0.0124 / 93.66% |
+| SCMS B2B: Conformal LightGBM (line / order) | 0.2447 / 0.2979 | 0.5047 / 0.0222 (order 0.6221 / 0.1011) | 0.0216 / 0.0135 / 87.65% |
 
 ### Delayed-Label Online ACI Shock Replay (Injected Shocks)
 
@@ -94,7 +94,7 @@ Controlled deltas:
 
 ## 3. Deterministic Offline NLP Parser
 
-Evaluated strictly in `deterministic_offline_nlp_only` mode (`live_llm_evaluated: false`). The 40-email set is a **regression corpus after tuning**: its initial pass uncovered two genuine parser bugs—5-digit `PO-88412` regex truncation and `"no delay"` disqualifying confirmations—which were then fixed in `leadlock/parser.py`.
+Evaluated strictly in `deterministic_offline_nlp_only` mode (`live_llm_evaluated: false`). The 40-email set is a **regression corpus after tuning**: its initial pass uncovered two genuine parser bugs (5-digit `PO-88412` regex truncation and `"no delay"` disqualifying confirmations), which were then fixed in `leadlock/parser.py`.
 
 | Corpus | PO / Event / ETA / Price Acc | Ambiguity F1 | Injection Block |
 | :--- | :--- | :--- | :--- |
@@ -118,8 +118,8 @@ Traffic mix: 75% operational reads, 25% full decision pipeline (including 9,000 
 
 | Profile | Throughput & Errors | Read p50 / p95 | Decision p50 / p95 & Status |
 | :--- | :--- | :--- | :--- |
-| Baseline (1 worker) | 29.64 req/s · 0.00% (586/586 checks) | 114.83 ms / 651.34 ms | 327.49 ms / 519.99 ms — **FAILED** (exit 99: read p95 >= 150 ms) |
-| Optimized (2 workers) | 48.44 req/s · 0.00% (933/933 checks) | 52.19 ms / 179.76 ms | 245.45 ms / 394.94 ms — **FAILED** (exit 99: read p95 179.76 ms >= 150 ms; decision p95 & error passed) |
+| Baseline (1 worker) | 29.64 req/s · 0.00% (586/586 checks) | 114.83 ms / 651.34 ms | 327.49 ms / 519.99 ms; **FAILED** (exit 99: read p95 >= 150 ms) |
+| Optimized (2 workers) | 48.44 req/s · 0.00% (933/933 checks) | 52.19 ms / 179.76 ms | 245.45 ms / 394.94 ms; **FAILED** (exit 99: read p95 179.76 ms >= 150 ms; decision p95 & error passed) |
 
 In-process FastAPI end-to-end latency (30 sequential requests): `p50 134.22 ms`, `p95 147.72 ms`, `p99 178.82 ms`.
 
