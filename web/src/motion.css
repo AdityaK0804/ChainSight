@@ -1,0 +1,325 @@
+.sorting {
+  width: 100%;
+  display: block;
+  margin-bottom: 12px;
+  background: radial-gradient(#d7dadb 0.75px, transparent 0.85px) center/15px 15px;
+  max-height: 19svh;
+}
+.pipeline-run .pipeline-body > div {
+  padding: 20px;
+}
+.pipeline-run .pipeline-body {
+  min-height: 225px;
+}
+.pipeline-run .pipeline-head {
+  padding: 12px 0 18px;
+}
+.pipeline-run .pipeline-head h2,
+.engine-run .chapter h2 {
+  font-size: clamp(34px, 3.8vw, 54px);
+}
+.pipeline-run .pipeline-flow button {
+  padding: 13px 4px;
+}
+@media (prefers-reduced-motion: no-preference) and (min-width: 861px) and (min-height: 675px),
+  (prefers-reduced-motion: no-preference) and (min-width: 370px) and (max-width: 860px) and (min-height: 765px) {
+  .pipeline-run,
+  .engine-run {
+    position: relative;
+  }
+  .pipeline-run:after,
+  .engine-run:after {
+    content: '';
+    display: block;
+    height: 150svh;
+  }
+  .engine-run:after {
+    height: 145svh;
+  }
+  .landing .pipeline-run .pipeline,
+  .engine-run .chapter {
+    position: sticky;
+    top: 0;
+    min-height: 100svh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-block: 24px;
+  }
+  .pipeline-run .pipeline-body {
+    min-height: 245px;
+  }
+  .engine-run .architecture article {
+    min-height: 395px;
+  }
+}
+.product-sample {
+  position: relative;
+  overflow: hidden;
+}
+.sample-window {
+  position: relative;
+}
+.sample-window > :not(:first-child) {
+  opacity: clamp(0.12, calc((var(--sample) - var(--at)) * 5), 1);
+  transform: translateY(calc(9px * (1 - clamp(0, (var(--sample) - var(--at)) * 5, 1))));
+}
+.sample-window > :nth-child(2) {
+  --at: 0.08;
+}
+.sample-window > :nth-child(3) {
+  --at: 0.26;
+}
+.sample-window > :nth-child(4) {
+  --at: 0.47;
+}
+.sample-beam {
+  position: absolute;
+  top: calc(100% * var(--sample));
+  height: 2px;
+  width: 100%;
+  background: linear-gradient(90deg, transparent, #ce521c, transparent);
+  opacity: calc(1 - var(--sample));
+  z-index: 1;
+  pointer-events: none;
+}
+.engine-flow div {
+  isolation: isolate;
+}
+.engine-flow div + div:after {
+  content: '';
+  position: absolute;
+  background: #cc5726;
+  top: 25px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  right: calc(50% + 29px);
+  animation: packet 0.7s ease-in-out both;
+}
+.engine-flow div:last-child:after {
+  animation-delay: 0.7s;
+}
+@keyframes packet {
+  0% {
+    opacity: 0;
+    right: calc(150% - 38px);
+  }
+  10%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    right: calc(50% + 29px);
+  }
+}
+.guard-demo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 7%;
+  padding: clamp(18px, 3vw, 42px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  margin-bottom: 28px;
+}
+.guard-demo p {
+  font-size: 14px;
+}
+.guard-demo input {
+  width: 100%;
+  padding: 0;
+  margin: 22px 0 0;
+  cursor: ew-resize;
+  accent-color: var(--accent);
+}
+.guard-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.stock-drawing {
+  display: flex;
+  height: 62px;
+  gap: 2px;
+  margin: 16px 0;
+  position: relative;
+}
+.stock-drawing i {
+  flex: 1;
+  border-radius: 2px;
+  transition: background 0.15s;
+}
+.stock-drawing:after {
+  content: '';
+  position: absolute;
+  left: 46.154%;
+  top: -8px;
+  bottom: -8px;
+  border-left: 2px solid var(--text);
+}
+.guard-label:last-child {
+  color: var(--muted);
+  font: 12px var(--mono);
+}
+.guard-label:last-child span:nth-child(2) {
+  transform: translateX(-12%);
+}
+@media (max-width: 860px) {
+  .guard-demo {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .sorting {
+    max-height: none;
+  }
+  .pipeline-run .pipeline-flow button {
+    padding: 9px 1px;
+  }
+  .pipeline-run .pipeline-body > div {
+    padding: 15px;
+  }
+}
+@media (max-width: 600px) {
+  .pipeline-run .pipeline-flow button {
+    font-size: 10px;
+  }
+  .stock-drawing {
+    gap: 1px;
+    height: 48px;
+  }
+}
+@media (max-width: 860px) and (min-width: 370px) and (min-height: 765px) and (prefers-reduced-motion: no-preference) {
+  .engine-run .architecture > div:first-child {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .engine-run .architecture button {
+    font-size: 12px;
+    padding: 9px;
+    gap: 6px;
+    min-height: 44px;
+    text-align: left;
+  }
+  .engine-run .architecture button svg {
+    display: none;
+  }
+  .engine-run .architecture article {
+    padding: 18px;
+    --pad: 18px;
+    min-height: 370px;
+  }
+  .engine-run .architecture article p {
+    font-size: 13px;
+  }
+  .engine-run .architecture .engine-flow {
+    margin-bottom: 12px;
+    padding-block: 12px;
+  }
+  .engine-run .architecture {
+    gap: 14px;
+  }
+  .engine-run .chapter h2 {
+    margin-bottom: 18px;
+  }
+  .pipeline-run .pipeline-body > div {
+    padding: 10px 13px;
+  }
+  .pipeline-run .pipeline-body {
+    grid-template-rows: auto 1fr auto;
+    min-height: 445px;
+  }
+  .pipeline-run .pipeline-body h3 {
+    padding: 0 0 4px;
+    margin: 0;
+    font-size: 14px;
+  }
+  .pipeline-run .pipeline-body p,
+  .pipeline-run .pipeline-body small {
+    font-size: 12px;
+    margin: 4px 0;
+  }
+  .pipeline-run .pipeline-body small {
+    font-size: 10px;
+  }
+  .pipeline-run .pipeline-head {
+    padding: 8px 0;
+  }
+  .pipeline-run .pipeline-flow {
+    padding-bottom: 8px;
+  }
+  .pipeline-run .sorting {
+    max-height: 10svh;
+  }
+  .pipeline-run .pipeline-body > div:last-child {
+    min-height: 148px;
+  }
+  .landing .pipeline-run .pipeline,
+  .engine-run .chapter {
+    padding-block: 12px;
+  }
+}
+.sample-window button.sample-toggle {
+  margin: 0 auto 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  align-self: center;
+  color: var(--green);
+  font-size: 11px;
+}
+.sample-window .sample-toggle svg {
+  color: inherit;
+}
+.sample-window:has(.sample-toggle:focus-visible) > :not(:first-child) {
+  opacity: 1;
+}
+#benchmarks .compare > div {
+  display: flex;
+  flex-direction: column;
+}
+#benchmarks .compare p {
+  margin-bottom: 20px;
+}
+.latency-track,
+.load-lanes {
+  height: 8px;
+  position: relative;
+  margin-top: auto;
+  display: flex;
+  gap: 4px;
+}
+.load-lanes i {
+  flex: 1;
+  background: var(--muted);
+  border-radius: 3px;
+}
+.latency-track {
+  background: #ebecec;
+  border-radius: 10px;
+}
+.latency-track i {
+  background: var(--green);
+  transform-origin: left;
+  border-radius: inherit;
+}
+.compare > div:last-child .latency-track i {
+  background: #cc5726;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .compare[data-visible='true'] .latency-track i,
+  .compare[data-visible='true'] .load-lanes i {
+    animation: proof-fill 0.8s ease-out both;
+  }
+}
+.latency-track:after {
+  position: absolute;
+  background: var(--text);
+  width: 2px;
+  height: 18px;
+  top: -5px;
+  left: 80%;
+  content: '';
+}

@@ -1,0 +1,124 @@
+.concepts {
+  min-height: 100svh;
+  background: #fff;
+  color: #1c1d1f;
+  --text: #1c1d1f;
+  --accent: #b13d0c;
+  --line: #dedfe1;
+  --muted: #5c6065;
+  color-scheme: light;
+}
+.concepts header,
+.concept-top,
+.concept-timeline,
+.concepts header > a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+}
+.concepts header {
+  border-bottom: 1px solid var(--line);
+  padding: 20px 5vw;
+}
+.concepts section {
+  width: min(92%, 1440px);
+  margin: auto;
+  padding: 64px 0;
+}
+.concepts h1,
+.concepts h2 {
+  font:
+    490 clamp(38px, 4.5vw, 70px)/1.06 'Newsreader Variable',
+    serif;
+  letter-spacing: -0.045em;
+}
+.concepts h2 {
+  font-size: clamp(25px, 2.25vw, 36px);
+  margin: 15px 0 10px;
+}
+.concepts p {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.6;
+}
+.concepts section > p {
+  margin-top: 10px;
+  font-size: 17px;
+}
+.concept-timeline {
+  margin: 35px 0 24px;
+  gap: 18px;
+  color: var(--muted);
+  font: 12px var(--mono);
+}
+.concept-timeline input {
+  accent-color: #be4410;
+  cursor: ew-resize;
+  padding: 0;
+  border: 0;
+}
+.concept-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.concept-grid > a {
+  padding: clamp(16px, 2vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  display: block;
+  transition:
+    border 0.2s,
+    background 0.2s;
+}
+.concept-grid > a:hover {
+  color: inherit;
+  border-color: var(--accent);
+  background: #fafafa;
+}
+.concept-top,
+.concept-grid small {
+  font: 500 12px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+}
+.concept-grid small {
+  color: #176246;
+  text-transform: none;
+}
+.concept-art {
+  aspect-ratio: 1.25;
+  display: grid;
+  align-items: center;
+  margin: 12px 0 22px;
+}
+.concept-art .freight {
+  width: 100%;
+  max-height: 100%;
+  position: static;
+  transform: none;
+}
+@media (max-width: 850px) {
+  .concept-grid {
+    grid-template-columns: 1fr;
+  }
+  .concepts section {
+    padding: 38px 0;
+  }
+  .concept-art {
+    max-width: 375px;
+    margin: auto;
+  }
+  .concept-timeline {
+    position: sticky;
+    top: 0;
+    background: white;
+    padding: 16px 0;
+    z-index: 1;
+  }
+  .concepts header > a:last-child {
+    font-size: 12px;
+  }
+}

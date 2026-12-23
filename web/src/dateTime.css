@@ -1,0 +1,90 @@
+.date-picker button span {
+  flex: 1;
+}
+.date-menu {
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.date-menu button {
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 9px;
+}
+.date-heading,
+.date-clock,
+.date-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.date-heading {
+  justify-content: space-between;
+}
+.date-heading strong {
+  font-size: 14px;
+  font-weight: 550;
+}
+.date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  margin: 10px 0;
+  text-align: center;
+}
+.date-grid span {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 3px 0;
+}
+.date-menu .date-grid button {
+  padding: 0;
+  min-height: 31px;
+  border-color: transparent;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+.date-grid button[data-outside='true'] {
+  color: var(--muted);
+}
+.date-grid button:hover,
+.date-grid button[aria-current='date'] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  color: var(--accent);
+}
+.date-menu .date-grid button[aria-pressed='true'] {
+  color: var(--panel);
+  background: var(--accent);
+}
+.date-clock {
+  border-block: 1px solid var(--line);
+  padding: 10px 0;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+.date-clock svg {
+  width: 16px;
+  color: var(--muted);
+}
+.date-clock span:first-of-type {
+  margin-left: auto;
+}
+.date-clock input {
+  width: 36px;
+  padding: 5px 0;
+  font: 13px var(--mono);
+  text-align: center;
+}
+.date-clock span + span input {
+  margin-left: 6px;
+}
+.date-actions button:first-child {
+  margin-right: auto;
+  border-color: transparent;
+  color: var(--muted);
+}
+.date-menu small[role='alert'] {
+  color: var(--red);
+  margin-bottom: 8px;
+}

@@ -76,6 +76,26 @@ VIRTUAL_ENV=$(pwd)/.venv .venv/bin/maturin develop --release --manifest-path rus
 .venv/bin/uvicorn api.main:app --workers 2 --port 8001
 ```
 
+## Website and Operations Control Plane
+
+[Leadlock](https://leadlock-one.vercel.app) · [Interactive demo](https://leadlock-one.vercel.app/preview) · [Customer documentation](https://leadlock-one.vercel.app/docs)
+
+The React client lives in [web](web/). The public site at `/` and interactive sandbox at `/preview` work without an API. The sandbox runs the workspace UI against a simulated client with per-tab session storage. Use sample data only. Reset demo restores the original records. Try Inbox Triage → Partial shipment → Process signal → open and approve the proposal → record 40 and 60 units for PO-2026-0891 using separate receipt keys. Decisions, learning, sync, and team access are illustrative. Demo keys have no privileges and no ERP requests are sent. Use text-based PDFs, TXT, CSV, or pasted text in the sandbox. Sign in at `/login` or create a workspace at `/signup` to use real tenant data.
+
+### Local setup
+
+1. Set up the Python environment and Rust extension as shown above. Download [DataCo v3](https://data.mendeley.com/datasets/8gx2fvg2k6/3) to `data/DataCoSupplyChainDataset.csv` and run the offline training command above. The model is required for the health endpoint and forecast-backed workflows. The native extension and training artifacts stay local.
+2. From the project root, activate the virtual environment and run `python -m uvicorn api.main:app --port 8001`. On Windows you can use `.venv/Scripts/python.exe -m uvicorn api.main:app --port 8001` directly. Check [health](http://localhost:8001/health) for the model and Rust kernel status.
+3. In a second terminal with Node.js 22.12+ installed, run `cd web`, `npm ci` and `npm run dev`. Open [Leadlock](http://localhost:5173). To try a local decision, create a workspace, seed demo data, then choose **Inbox Triage → Partial shipment → Process signal** with Standalone CSV selected.
+4. To add a system, use **ERP Connectors** for CSV or Zoho, or configure signed webhook events. The Zoho sandbox uses a mock transport. The pull endpoint reports counts and samples. Map other ERP fields to the documented events or use a scoped key from **Team & API Keys** with the [REST API](http://localhost:8001/docs). Keep tenant keys on your server.
+
+### Configuration and tests
+
+- `VITE_API_URL` defaults to `http://localhost:8001` during local development. Production builds without this setting serve the public site, docs and interactive demo only. To enable sign-in, set the HTTPS API URL before building. Set the browser origin in `LEADLOCK_CORS_ORIGINS` on the API if it changes. Use a private `LEADLOCK_JWT_SECRET` outside local development.
+- Optional Google sign-in requires `VITE_DYNAMIC_ENVIRONMENT_ID`, backend Dynamic JWT verification, Google enabled in Dynamic and an allowed redirect to the frontend login URL. Never put secrets into Vite environment variables.
+- From `web/`, run `npm run build` and serve `dist/` with SPA fallback to `index.html`. Run `npx playwright install chromium` and `npm test` for browser checks, or set `PW_CHANNEL=chrome` to use installed Chrome. The tests start local servers on ports 5198 and 8028, use an isolated temporary SQLite database and simulate the blocked response to check the approval guard.
+- The signals and proposals APIs each return the most recent 50 records. The workbench can open direct links within this window. Rollback reverses a successful warehouse transfer, without cancelling separate supplier orders or freight.
+
 ## Limitations
 
 - **Nominal ML lift**: Under strict point-in-time history, nominal DataCo late-delivery AUC (0.7334) is comparable to a simple corridor/mode historical baseline (0.7416). Conformal adaptation provides its main gain during regime shocks, subject to transit-time adaptation lag.

@@ -16,3 +16,9 @@ leadlock/artifacts/
 rust/leadlock_sim/target/
 *.egg-info/
 
+web/node_modules/
+web/dist/
+web/test-results/
+web/playwright-report/
+leadlock.db-shm
+leadlock.db-wal

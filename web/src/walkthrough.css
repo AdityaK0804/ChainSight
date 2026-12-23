@@ -1,0 +1,137 @@
+.tour-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  position: relative;
+  padding: 17px 19px;
+  border-radius: 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  margin-bottom: 20px;
+}
+.tour-banner.guiding {
+  position: sticky;
+  top: 70px;
+  z-index: 5;
+  box-shadow: 0 6px 18px #1718190d;
+  overflow: hidden;
+}
+.tour-symbol {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 45px;
+  height: 45px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+  border-radius: 13px;
+}
+.tour-copy {
+  flex: 1;
+}
+.tour-copy strong {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.tour-copy span {
+  color: var(--accent);
+  font: 500 12px var(--mono);
+  margin-right: 12px;
+}
+.tour-copy p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.tour-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.tour-actions :is(button, .btn),
+.demo-note .tour-launch {
+  padding: 9px 13px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.tour-actions button:not(.primary) {
+  border-color: transparent;
+}
+.demo-note .tour-launch {
+  margin-left: auto;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.demo-note .tour-launch + a {
+  margin-left: 4px;
+}
+.tour-track {
+  height: 3px;
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: var(--line);
+}
+.tour-track i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.35s;
+}
+[data-walk-step='sample'] [data-walk='sample'],
+[data-walk-step='process'] [data-walk='process'],
+[data-walk-step='approve'] [data-walk='approve'],
+[data-walk-step='receipt'] [data-walk='receipt'] {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  scroll-margin-block: 180px 30px;
+}
+@media (max-width: 1050px) {
+  .tour-symbol {
+    display: none;
+  }
+  .tour-banner {
+    gap: 9px;
+    padding: 13px;
+  }
+  .tour-actions :is(button, .btn) {
+    font-size: 12px;
+    padding: 7px 10px;
+  }
+}
+@media (max-width: 700px) {
+  .tour-banner {
+    display: block;
+  }
+  .tour-actions {
+    margin-top: 8px;
+    justify-content: flex-end;
+  }
+  .tour-copy strong {
+    font-size: 14px;
+  }
+  .tour-copy p {
+    font-size: 12px;
+  }
+  .tour-banner.guiding {
+    top: 64px;
+  }
+  .demo-note {
+    flex-wrap: wrap;
+  }
+  .demo-note span {
+    flex: 1;
+  }
+  .demo-note .tour-launch + a {
+    display: none;
+  }
+}
+@media (max-height: 560px) {
+  .tour-banner.guiding {
+    position: relative;
+    top: auto;
+  }
+}

@@ -1,0 +1,371 @@
+.landing .chapter h2,
+.landing .pipeline-head h2,
+.closing h2 {
+  font:
+    480 clamp(36px, 4.2vw, 60px)/1.04 'Newsreader Variable',
+    serif;
+  letter-spacing: -0.045em;
+}
+.landing .pipeline {
+  border-top: none;
+  padding-block: clamp(52px, 7vw, 94px);
+}
+.pipeline-head {
+  padding: 15px 0 32px;
+}
+.landing .pipeline-flow {
+  border: 0;
+  padding: 0 0 18px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.pipeline-flow button {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.pipeline-flow button[aria-pressed='true'] {
+  border-color: #e9ae94;
+}
+.pipeline-body {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+  padding: 0;
+  min-height: 264px;
+}
+.landing .pipeline-body > div {
+  padding: clamp(18px, 2vw, 30px);
+  min-width: 0;
+}
+.pipeline-body > div:nth-child(2) {
+  background: #f7f8f8;
+}
+.pipeline-body h3 {
+  font-size: 17px;
+}
+.pipeline-body mark {
+  background: #ffebdf;
+  color: #823416;
+  border-radius: 4px;
+  padding: 1px 3px;
+}
+.pipeline-body > div:last-child small {
+  color: var(--green);
+}
+.pipeline-body > div:last-child h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.paths .panel,
+.chapter .architecture article {
+  border-radius: 18px;
+  overflow: hidden;
+}
+.paths article {
+  --pad: clamp(20px, 2.3vw, 34px);
+  padding: var(--pad);
+}
+.product-sample,
+.engine-flow {
+  background:
+    radial-gradient(#d7dadb 0.85px, transparent 1px) center/14px 14px,
+    #f6f7f7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) 12px;
+  padding: 28px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.sample-window {
+  width: min(100%, 390px);
+  background: white;
+  box-shadow: 0 8px 18px #181a1c09;
+  border: 1px solid #d4d6d8;
+  border-radius: 13px;
+  padding: 0 17px;
+  display: grid;
+  grid-template-rows: 48px repeat(3, 40px);
+  font-size: 13px;
+}
+.sample-window > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sample-window > div:first-child {
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
+}
+.sample-window svg {
+  width: 16px;
+  color: var(--accent);
+}
+.sample-window span,
+.sample-window div b,
+.sample-window button {
+  margin-left: auto;
+  font: 500 11px var(--mono);
+}
+.sample-window button {
+  padding: 3px 9px;
+  gap: 6px;
+}
+.sample-window .review-tag {
+  background: #fff0e9;
+  color: #963607;
+  padding: 4px 7px;
+  border-radius: 6px;
+}
+.sample-window > code {
+  align-self: center;
+}
+.sample-window code b,
+.sample-window .sample-result {
+  color: var(--green);
+}
+.sample-window code i {
+  color: var(--accent);
+  font-style: normal;
+}
+.paths li {
+  margin: 8px 0;
+}
+.paths ol {
+  margin: 14px 0 24px;
+}
+.landing .paths h3 {
+  font-size: clamp(23px, 2.3vw, 32px);
+  letter-spacing: -0.045em;
+}
+.landing .architecture button {
+  border-radius: 12px;
+  min-height: 64px;
+}
+.architecture article {
+  --pad: clamp(22px, 2.5vw, 36px);
+  padding: var(--pad);
+  justify-content: flex-start;
+}
+.engine-flow {
+  justify-content: space-around;
+  padding-block: 25px;
+  margin-bottom: 24px;
+}
+.engine-flow div {
+  position: relative;
+  width: 33%;
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  font: 500 12px var(--mono);
+}
+.engine-flow svg {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+  width: 58px;
+  height: 58px;
+  box-shadow: 0 3px 8px #1111;
+}
+.engine-flow div:nth-child(2) svg {
+  color: var(--accent);
+  border-color: #e6a68a;
+}
+.engine-flow div + div:before {
+  content: '';
+  position: absolute;
+  right: calc(50% + 29px);
+  width: calc(100% - 58px);
+  top: 29px;
+  border-top: 2px dashed #c35729;
+  transform-origin: left;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .engine-flow div + div:before {
+    animation: proof-fill 0.45s ease-out both;
+  }
+  .engine-flow div:last-child:before {
+    animation-delay: 0.45s;
+  }
+}
+.architecture article > code {
+  font-size: 13px;
+}
+.architecture article p {
+  font-size: 15px;
+}
+.architecture article a {
+  margin-top: auto;
+  padding-top: 20px;
+  align-self: start;
+}
+.gap-grid h3,
+.gap-grid p:last-child {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.gap-grid svg {
+  flex: none;
+  color: var(--green);
+  width: 18px;
+}
+.gap-grid h3 svg {
+  color: var(--accent);
+}
+.gap-grid > div {
+  padding-inline: 12px;
+}
+.gap-grid > div:not(.gap-head):hover {
+  background: #f7f8f8;
+}
+.gap-grid .gap-head {
+  background: #f7f8f8;
+  border: 0;
+  border-radius: 10px;
+  font-size: 14px;
+}
+#benchmarks h3 {
+  margin: 42px 0 18px;
+}
+#benchmarks .gap-end {
+  padding-top: 14px;
+}
+#benchmarks .gap-end p {
+  max-width: none;
+}
+#benchmarks .compare {
+  border-radius: 16px;
+}
+#benchmarks .compare strong {
+  color: var(--text);
+  letter-spacing: -0.05em;
+}
+#benchmarks .compare > div:last-child strong {
+  color: var(--accent);
+}
+#benchmarks summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  align-items: center;
+}
+#benchmarks summary:after {
+  content: '+';
+  font-size: 21px;
+  color: var(--accent);
+}
+#benchmarks details[open] summary:after {
+  content: '−';
+}
+#benchmarks details p {
+  max-width: 90ch;
+}
+.replay > div,
+.replay > div div {
+  border-radius: 7px;
+}
+.replay:last-child > div div {
+  background: var(--green);
+}
+.closing {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  align-items: center;
+  padding: 48px 0;
+}
+.closing h2 {
+  margin: 18px 0 12px;
+}
+.closing .row {
+  margin-top: 24px;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.closing-art .freight {
+  position: static;
+  display: block;
+  overflow: hidden;
+  width: 100%;
+  max-height: 340px;
+}
+@media (max-width: 860px) {
+  .landing .pipeline-flow {
+    gap: 5px;
+  }
+  .pipeline-flow button svg:last-child:not(:first-child) {
+    display: none;
+  }
+  .pipeline-flow button {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  .pipeline-flow button span {
+    max-width: 100%;
+  }
+  .landing .pipeline-body > div {
+    padding: 18px;
+  }
+  .closing {
+    grid-template-columns: 1fr;
+  }
+  .closing-art {
+    grid-row: 1;
+  }
+  .closing-art .freight {
+    max-height: 240px;
+  }
+  .architecture article {
+    min-height: 405px;
+  }
+  .landing .architecture button {
+    min-height: 50px;
+    padding: 11px;
+  }
+  .gap-grid > div {
+    padding-inline: 0;
+  }
+}
+@media (max-width: 700px) {
+  .gap-grid p:last-child {
+    display: block;
+  }
+  .gap-grid p svg {
+    display: none;
+  }
+  .sample-window {
+    font-size: 11px;
+    padding-inline: 10px;
+  }
+  .sample-window .review-tag {
+    font-size: 10px;
+  }
+  .product-sample {
+    padding: 16px 9px;
+  }
+  .engine-flow {
+    padding-inline: 2px;
+  }
+  .engine-flow div {
+    font-size: 10px;
+  }
+  .landing .pipeline-head {
+    padding: 14px 0 22px;
+  }
+  .closing .row {
+    gap: 14px;
+    font-size: 14px;
+  }
+  .replay code {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+}
