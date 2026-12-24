@@ -983,6 +983,8 @@ async def retry_proposal_execution(
         raise HTTPException(status_code=404, detail="Proposal not found.")
     if prop.status == "blocked":
         raise HTTPException(status_code=409, detail="Cannot retry a BLOCKED proposal.")
+    if prop.status == "rejected":
+        raise HTTPException(status_code=409, detail="Cannot retry a rejected proposal.")
 
     now_utc = now_fn()
     all_outbox = (

@@ -1,8 +1,9 @@
 import asyncio
 
 import pytest
+from fastapi import HTTPException
 
-from api.models import SKURecord
+from api.models import DecisionProposalRecord, PurchaseOrderRecord, SKURecord
 from api.schemas import ProposalDecisionRequest
 from api.services.decisions import revalidate_and_decide_proposal, retry_proposal_execution
 from leadlock.connectors.base import BaseERPConnector, ERPWriteResult
@@ -164,3 +165,80 @@ def test_cancellation_waits_for_retry_when_erp_write_fails_on_approval(audit_env
     assert retried["execution_status"] == "completed"
     assert _status(client, hdr) == "cancelled"
     assert _receive(client, hdr) == 409
+
+
+@pytest.mark.parametrize(
+    "text, expect_cancellation",
+    [
+        ("PO-2026-0891 is cancelled, let us know if you have questions.", True),
+        ("We have cancelled PO-2026-0891, could you confirm receipt?", True),
+        ("PO-2026-0891 is on time but PO-2026-0412 is cancelled.", False),
+        ("PO-2026-0891 is on time, PO-2026-0412 is cancelled.", False),
+        ("Please don\u2019t cancel PO-2026-0891.", False),
+        ("If copper does not arrive, PO-2026-0891 will be cancelled.", False),
+    ],
+)
+def test_parser_cancellation_part_scoping_and_apostrophes(text, expect_cancellation):
+    known_both = {
+        PO: {"unit_price": 28.5, "expected_delivery": "2027-01-05"},
+        "PO-2026-0412": {"unit_price": 19.0, "expected_delivery": "2027-01-12"},
+    }
+    parsed = parse_supplier_email_deterministic(text, known_open_pos=known_both)
+    assert parsed.po_number == PO
+    assert (parsed.event_type == "cancellation") is expect_cancellation
+
+
+def test_retry_refused_for_rejected_proposal_after_failed_execution(audit_env):  # noqa: F811
+    client, Session = audit_env
+    hdr, tenant_id = _signup_and_seed(client)
+    before = _status(client, hdr)
+    orders_before = len(client.get("/v1/orders", headers=hdr).json()["orders"])
+
+    body = _mail(client, hdr, REAL)
+    prop_id = body["proposal_id"]
+
+    connector = _ToggleERPConnector(should_fail=True)
+    with Session() as db:
+        failed = asyncio.run(
+            revalidate_and_decide_proposal(
+                db=db,
+                tenant_id=tenant_id,
+                actor_email="audit@leadlock.io",
+                proposal_id=prop_id,
+                req=ProposalDecisionRequest(decision="approved"),
+                connector_override=connector,
+            )
+        )
+    assert failed["status"] == "execution_failed"
+    assert _status(client, hdr) == before
+
+    rej = _decide(client, hdr, prop_id, "rejected")
+    assert rej.status_code == 200, rej.text
+    assert rej.json()["status"] == "rejected"
+
+    connector.should_fail = False
+    with Session() as db:
+        with pytest.raises(HTTPException) as exc_info:
+            asyncio.run(
+                retry_proposal_execution(
+                    db=db,
+                    tenant_id=tenant_id,
+                    actor_email="audit@leadlock.io",
+                    proposal_id=prop_id,
+                    connector_override=connector,
+                )
+            )
+        assert exc_info.value.status_code == 409
+
+    http_retry = client.post(f"/v1/proposals/{prop_id}/retry-execution", headers=hdr)
+    assert http_retry.status_code == 409
+
+    with Session() as db:
+        prop = db.query(DecisionProposalRecord).filter_by(tenant_id=tenant_id, id=prop_id).one()
+        assert prop.status == "rejected"
+        backups = db.query(PurchaseOrderRecord).filter_by(tenant_id=tenant_id, parent_po_number=PO).all()
+        assert backups == []
+
+    assert len(client.get("/v1/orders", headers=hdr).json()["orders"]) == orders_before
+    assert _status(client, hdr) == before
+

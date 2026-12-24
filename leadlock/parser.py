@@ -207,7 +207,9 @@ def _first_non_negated_match(pattern: re.Pattern, text: str) -> Optional[re.Matc
     return None
 
 
-_CLAUSE_SPLIT_PAT = re.compile(r"(?<=\.)\s+|(?<=[!?;])\s*|\n+")
+_SENTENCE_SPLIT_PAT = re.compile(r"(?<=\.)\s+|(?<=[!?;])\s*|\n+")
+_CANCEL_PART_SPLIT_PAT = re.compile(r",|\b(?:but|while)\b", re.IGNORECASE)
+_LEADING_COND_PAT = re.compile(r"^\s*(?:if|unless)\b", re.IGNORECASE)
 _CANCEL_POLICY_NOUN_PAT = re.compile(
     r"\bcancellation\s+(?:polic(?:y|ies)|terms?|fees?|charges?|clauses?)\b",
     re.IGNORECASE,
@@ -220,7 +222,7 @@ _CANCEL_CUE_PAT = re.compile(
     r"\b(?:cancel(?:led|ed|ling|ing|s|lation)?|(?:cannot|can't)\s+fulfill|unable\s+to\s+supply|discontinued)\b",
     re.IGNORECASE,
 )
-_CANCEL_SUBCLAUSE_SPLIT_PAT = re.compile(r"[,:;—–]|\b(?:but|so|therefore|however)\b", re.IGNORECASE)
+_CANCEL_SUBCLAUSE_SPLIT_PAT = re.compile(r"[:;—–]|\b(?:so|therefore|however)\b", re.IGNORECASE)
 _CANCEL_NEGATION_PAT = re.compile(
     r"\b(?:not|no|never|without|don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|wouldn't|wouldnt|"
     r"isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|haven't|havent|hasn't|hasnt|"
@@ -230,32 +232,44 @@ _CANCEL_NEGATION_PAT = re.compile(
 
 
 def _has_non_negated_cancellation(text: str, po_number: Optional[str] = None) -> bool:
+    normalized = text.replace("\u2019", "'").replace("\u2018", "'")
     last_po: Optional[str] = None
-    for raw_clause in _CLAUSE_SPLIT_PAT.split(text):
-        clause = raw_clause.strip()
-        if not clause:
+    for raw_sentence in _SENTENCE_SPLIT_PAT.split(normalized):
+        sentence = raw_sentence.strip()
+        if not sentence:
             continue
 
-        clause_pos = [_normalize_po(m.group(1)) for m in _PO_PATTERN.finditer(clause)]
-        if clause_pos:
-            last_po = clause_pos[-1]
-            if po_number is not None and po_number not in clause_pos:
+        if _LEADING_COND_PAT.match(sentence):
+            sent_pos = [_normalize_po(m.group(1)) for m in _PO_PATTERN.finditer(sentence)]
+            if sent_pos:
+                last_po = sent_pos[-1]
+            continue
+
+        for raw_part in _CANCEL_PART_SPLIT_PAT.split(sentence):
+            part = raw_part.strip()
+            if not part:
                 continue
-        elif po_number is not None and last_po is not None and last_po != po_number:
-            continue
 
-        if "?" in clause:
-            continue
-        if _CANCEL_HEDGE_OR_COND_PAT.search(clause):
-            continue
+            part_pos = [_normalize_po(m.group(1)) for m in _PO_PATTERN.finditer(part)]
+            if part_pos:
+                last_po = part_pos[-1]
+                if po_number is not None and po_number not in part_pos:
+                    continue
+            elif po_number is not None and last_po is not None and last_po != po_number:
+                continue
 
-        cleaned = _CANCEL_POLICY_NOUN_PAT.sub(" ", clause.lower())
-        for m in _CANCEL_CUE_PAT.finditer(cleaned):
-            prefix = cleaned[: m.start()]
-            sub_parts = _CANCEL_SUBCLAUSE_SPLIT_PAT.split(prefix)
-            local_prefix = sub_parts[-1] if sub_parts else prefix
-            if not _CANCEL_NEGATION_PAT.search(local_prefix):
-                return True
+            if "?" in part:
+                continue
+            if _CANCEL_HEDGE_OR_COND_PAT.search(part):
+                continue
+
+            cleaned = _CANCEL_POLICY_NOUN_PAT.sub(" ", part.lower())
+            for m in _CANCEL_CUE_PAT.finditer(cleaned):
+                prefix = cleaned[: m.start()]
+                sub_parts = _CANCEL_SUBCLAUSE_SPLIT_PAT.split(prefix)
+                local_prefix = sub_parts[-1] if sub_parts else prefix
+                if not _CANCEL_NEGATION_PAT.search(local_prefix):
+                    return True
     return False
 
 
