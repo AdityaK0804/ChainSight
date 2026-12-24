@@ -27,9 +27,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest maturin
 
-      - name: Build Rust PyO3 simulation extension
+      - name: Build and install Rust PyO3 simulation extension
         working-directory: rust/leadlock_sim
-        run: maturin develop --release
+        run: |
+          maturin build --release --interpreter python
+          pip install --force-reinstall target/wheels/*.whl
 
       - name: Run backend test suite
         run: pytest -v tests/
