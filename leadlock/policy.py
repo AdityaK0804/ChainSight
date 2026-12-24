@@ -76,6 +76,7 @@ def evaluate_policy_gate(
     supplier_forced_review: bool = False,
     signing_secret: str = "leadlock-dev-signing-secret",
     plan_version: int = 1,
+    supplier_cancellation: bool = False,
 ) -> PolicyVerdict:
     """Deterministically gate every MILP plan against hard workspace safety rules."""
     reasons: List[str] = []
@@ -113,6 +114,8 @@ def evaluate_policy_gate(
         reasons.append(f"Signal extraction confidence ({signal_confidence:.2f}) below floor ({policy.min_signal_confidence:.2f}).")
     if supplier_forced_review:
         reasons.append("Supplier flagged for mandatory human review based on prior buyer rejections.")
+    if supplier_cancellation:
+        reasons.append("Supplier cancellation requires buyer approval; approving marks the purchase order cancelled.")
     if price_variance_flagged:
         reasons.append(f"Supplier unit price variance ({price_delta_usd:+.2f}/unit) requires human confirmation.")
     if critic_needs_review:
@@ -130,6 +133,7 @@ def evaluate_policy_gate(
         and health_ok
         and conf_ok
         and not supplier_forced_review
+        and not supplier_cancellation
         and not price_variance_flagged
         and not critic_needs_review
     )
@@ -179,7 +183,7 @@ def evaluate_policy_gate(
     any_requires_approval = any(v == "requires_approval" for v in action_permissions.values())
     is_noop = plan.transfer_qty == 0 and plan.split_qty == 0 and not plan.expedite
 
-    if is_noop and not (price_variance_flagged or not conf_ok or critic_needs_review):
+    if is_noop and not (price_variance_flagged or not conf_ok or critic_needs_review or supplier_cancellation):
         tier = "TIER_0_AUTO"
         requires_approval = False
         if not reasons:

@@ -301,8 +301,8 @@ async def ingest_email_and_propose(
     live_remaining_eta = max(0.0, _remaining_eta_days(po, now_utc))
     is_cancellation = parsed.event_type == "cancellation"
     if is_cancellation:
-        # Mark PO cancelled and plan full replacement over a fresh lead-time cycle (zero original units arriving!)
-        po.status = "cancelled"
+        # Plan full replacement over a fresh lead-time cycle (zero original units arriving);
+        # leave the PO live until a buyer explicitly approves the cancellation proposal.
         orig_rem = 0.0
         effective_eta = max(float(po.scheduled_days) + live_remaining_eta, float(po.scheduled_days) * 1.25, 19.0)
     else:
@@ -359,6 +359,7 @@ async def ingest_email_and_propose(
         data_health_score=health_report.score,
         supplier_forced_review=(sup.rejections_count >= 2) if sup else False,
         plan_version=1,
+        supplier_cancellation=is_cancellation,
     )
 
     if verdict.tier == "BLOCKED":
@@ -713,6 +714,7 @@ async def revalidate_and_decide_proposal(
             data_health_score=health_report.score,
             supplier_forced_review=(sup.rejections_count >= 2) if sup else False,
             plan_version=prop.plan_version + (1 if (edited or price_changed) else 0),
+            supplier_cancellation=(snap.get("signal_event_type") == "cancellation"),
         )
 
         if revalidated.constraint_violations or reval_verdict.tier == "BLOCKED":
@@ -876,6 +878,7 @@ async def revalidate_and_decide_proposal(
         if all_ok:
             prop.status = "approved"
             prop.execution_status = "completed"
+            _apply_approved_cancellation(db, tenant_id, prop)
         else:
             prop.status = "execution_failed"
             prop.execution_status = "failed_retryable"
@@ -950,6 +953,17 @@ async def revalidate_and_decide_proposal(
         raise
 
 
+def _apply_approved_cancellation(db: Session, tenant_id: str, prop: DecisionProposalRecord) -> None:
+    """Cancel the PO only when an approved cancellation proposal finishes execution; never overwrite delivered POs."""
+    if not prop.approved_plan_signature:
+        return
+    if (prop.input_snapshot_json or {}).get("signal_event_type") != "cancellation":
+        return
+    po = db.query(PurchaseOrderRecord).filter_by(tenant_id=tenant_id, po_number=prop.po_number).first()
+    if po is not None and po.status != "delivered":
+        po.status = "cancelled"
+
+
 def _proposal_has_rollback(all_outbox: List[ExecutionOutboxRecord]) -> bool:
     return any(it.action_type == "rollback_transfer" for it in all_outbox)
 
@@ -1000,6 +1014,8 @@ async def retry_proposal_execution(
                 else:
                     prop.status = "approved" if prop.approved_plan_signature else "auto_executed"
                     prop.execution_status = "completed"
+                    if prop.status == "approved":
+                        _apply_approved_cancellation(db, tenant_id, prop)
             else:
                 prop.status = "pending_approval" if prop.policy_tier != "TIER_0_AUTO" else "auto_executed"
                 prop.execution_status = "not_started"
@@ -1043,6 +1059,8 @@ async def retry_proposal_execution(
         else:
             prop.status = "approved" if prop.approved_plan_signature else "auto_executed"
             prop.execution_status = "completed"
+            if prop.status == "approved":
+                _apply_approved_cancellation(db, tenant_id, prop)
         prop.processing_lease_expires_at = None
     elif in_flight_rejected:
         # Another worker currently holds an active unexpired lease — do NOT overwrite proposal state

@@ -207,11 +207,54 @@ def _first_non_negated_match(pattern: re.Pattern, text: str) -> Optional[re.Matc
     return None
 
 
-def _has_non_negated_cancellation(text: str) -> bool:
-    lower = text.lower()
-    for word in _CANCEL_WORDS:
-        for m in re.finditer(re.escape(word), lower):
-            if not _is_negated_match(lower, m.start()):
+_CLAUSE_SPLIT_PAT = re.compile(r"(?<=\.)\s+|(?<=[!?;])\s*|\n+")
+_CANCEL_POLICY_NOUN_PAT = re.compile(
+    r"\bcancellation\s+(?:polic(?:y|ies)|terms?|fees?|charges?|clauses?)\b",
+    re.IGNORECASE,
+)
+_CANCEL_HEDGE_OR_COND_PAT = re.compile(
+    r"\b(?:might|could|if|unless|maybe|possibly|perhaps|potentially|whether)\b|\bmay\b(?!\s+\d{1,2}\b)",
+    re.IGNORECASE,
+)
+_CANCEL_CUE_PAT = re.compile(
+    r"\b(?:cancel(?:led|ed|ling|ing|s|lation)?|(?:cannot|can't)\s+fulfill|unable\s+to\s+supply|discontinued)\b",
+    re.IGNORECASE,
+)
+_CANCEL_SUBCLAUSE_SPLIT_PAT = re.compile(r"[,:;—–]|\b(?:but|so|therefore|however)\b", re.IGNORECASE)
+_CANCEL_NEGATION_PAT = re.compile(
+    r"\b(?:not|no|never|without|don't|dont|doesn't|doesnt|didn't|didnt|won't|wont|wouldn't|wouldnt|"
+    r"isn't|isnt|aren't|arent|wasn't|wasnt|weren't|werent|haven't|havent|hasn't|hasnt|"
+    r"cannot|can't|cant|shouldn't|shouldnt|needn't|neither|nor)\b",
+    re.IGNORECASE,
+)
+
+
+def _has_non_negated_cancellation(text: str, po_number: Optional[str] = None) -> bool:
+    last_po: Optional[str] = None
+    for raw_clause in _CLAUSE_SPLIT_PAT.split(text):
+        clause = raw_clause.strip()
+        if not clause:
+            continue
+
+        clause_pos = [_normalize_po(m.group(1)) for m in _PO_PATTERN.finditer(clause)]
+        if clause_pos:
+            last_po = clause_pos[-1]
+            if po_number is not None and po_number not in clause_pos:
+                continue
+        elif po_number is not None and last_po is not None and last_po != po_number:
+            continue
+
+        if "?" in clause:
+            continue
+        if _CANCEL_HEDGE_OR_COND_PAT.search(clause):
+            continue
+
+        cleaned = _CANCEL_POLICY_NOUN_PAT.sub(" ", clause.lower())
+        for m in _CANCEL_CUE_PAT.finditer(cleaned):
+            prefix = cleaned[: m.start()]
+            sub_parts = _CANCEL_SUBCLAUSE_SPLIT_PAT.split(prefix)
+            local_prefix = sub_parts[-1] if sub_parts else prefix
+            if not _CANCEL_NEGATION_PAT.search(local_prefix):
                 return True
     return False
 
@@ -371,8 +414,8 @@ def parse_supplier_email_deterministic(
             po_number = po_matches[0]
             evidence.append(f"unverified_po:{po_number}")
 
-    # 2. Cancellation or confirmation detection (negation-aware)
-    is_cancel = _has_non_negated_cancellation(text)
+    # 2. Cancellation or confirmation detection (clause-level, PO-scoped, negation-aware)
+    is_cancel = _has_non_negated_cancellation(text, po_number)
     has_negated_delay = bool(_NEGATED_DELAY_CONFIRM_PAT.search(text))
     cleaned_for_confirm = _NEGATED_DELAY_CONFIRM_PAT.sub("", lower)
     is_confirm = (any(w in lower for w in _CONFIRM_WORDS) or has_negated_delay) and not any(

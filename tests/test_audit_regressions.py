@@ -200,9 +200,18 @@ def test_high_4_cancelled_order_plans_full_replacement_and_delivered_is_ignored(
     assert cancel_res.status_code == 200, cancel_res.text
     c_body = cancel_res.json()
     assert c_body["parsed"]["event_type"] == "cancellation"
-    assert c_body["po_status"] == "cancelled"
+    assert c_body["status"] == "pending_approval"
+    assert c_body["po_status"] != "cancelled"
     assert c_body["mitigation_plan"]["expedite"] is False
     assert c_body["mitigation_plan"]["split_qty"] >= 100
+
+    approve_res = client.post(
+        f"/v1/proposals/{c_body['proposal_id']}/decide",
+        headers=hdr,
+        json={"decision": "approved"},
+    )
+    assert approve_res.status_code == 200, approve_res.text
+    assert approve_res.json()["status"] == "approved"
 
     # Follow-up delay email on the already-cancelled PO creates NO new proposal
     after_cancel = client.post(
