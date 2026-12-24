@@ -57,44 +57,49 @@ In the shock replay, shifted outcomes enter Online ACI strictly when the delayed
 
 **Page's CUSUM drift early warning** (200 controlled trials, +2.5d step shift): 100.0% detection rate, 0.0% false alarms, detected 13.43 orders earlier on average (median 13.0) than a 20-order rolling average.
 
-## 2. Controlled 7-Policy Multi-Seed 365-Day Simulated Replay
+## 2. Controlled 8-Policy Multi-Seed 365-Day Simulated Replay
 
 *Disclaimer: This is a controlled simulation pairing empirical DataCo delay pools with synthetic SKU margins and injected disruption emails across 5 seeds (`2026..2030`). It is not measured live customer ROI. `unconstrained_heuristic_agent` is a scripted heuristic, not a live LLM.*
 
 ### Cost, Working Capital, and Fill Rate
 
-| Policy | Median Cost (Min–Max; 95% CI) | Stockout / Holding / Action | Fill Rate & Working Cap |
+| Policy | Median Cost (Min-Max; 95% CI) | Stockout / Holding / Action | Fill Rate & Working Cap |
 | :--- | :--- | :--- | :--- |
-| 1. `static_erp` | \$211,856 (\$186.2k–\$250.6k; \$193.8k–\$235.6k) | \$206.5k / \$5.4k / \$0 | 91.19% · \$22,432 |
-| 2. `tuned_rop_baseline` | \$143,390 (\$95.0k–\$156.2k; \$105.1k–\$152.9k) | \$137.5k / \$6.0k / \$0 | 94.74% · \$24,945 |
-| 3. `point_ml_greedy` | \$142,635 (\$125.0k–\$152.7k; \$130.6k–\$149.7k) | \$136.6k / \$6.0k / \$0 | 93.94% · \$24,899 |
-| 4. `unconstrained_heuristic_agent` | \$93,558 (\$76.0k–\$106.7k; \$78.5k–\$102.0k) | \$83.5k / \$5.8k / \$4.1k | 96.29% · \$24,139 |
-| 5. `conformal_milp_no_critic` | \$33,083 (\$31.9k–\$40.2k; \$31.9k–\$38.8k) | \$20.1k / \$8.0k / \$4.8k | 99.34% · \$33,399 |
-| 6. `leadlock_fixed_balanced_arm` | \$30,969 (\$25.2k–\$32.4k; \$25.7k–\$32.0k) | \$15.8k / \$8.1k / \$5.8k | 99.45% · \$33,794 |
-| 7. `leadlock_learned_bandit` | \$28,569 (\$24.0k–\$29.8k; \$24.6k–\$29.7k) | \$14.7k / \$7.9k / \$4.2k | 99.45% · \$32,933 |
+| 1. `static_erp` | \$211,856 (\$186.2k-\$250.6k; \$193.8k-\$235.6k) | \$206.5k / \$5.4k / \$0 | 91.19% · \$22,432 |
+| 2. `tuned_rop_baseline` | \$143,390 (\$95.1k-\$156.4k; \$105.1k-\$152.9k) | \$137.5k / \$6.0k / \$0 | 94.74% · \$24,945 |
+| 3. `tuned_rop_equal_stock` | \$54,658 (\$51.9k-\$70.7k; \$51.9k-\$65.8k) | \$46.8k / \$7.9k / \$0 | 97.32% · \$32,746 |
+| 4. `point_ml_greedy` | \$142,635 (\$124.7k-\$153.4k; \$130.6k-\$149.7k) | \$136.6k / \$6.0k / \$0 | 93.94% · \$24,899 |
+| 5. `unconstrained_heuristic_agent` | \$93,558 (\$76.4k-\$107.2k; \$78.5k-\$102.0k) | \$83.5k / \$5.8k / \$4.1k | 96.29% · \$24,139 |
+| 6. `conformal_milp_no_critic` | \$33,083 (\$31.9k-\$40.5k; \$31.9k-\$38.8k) | \$20.1k / \$8.0k / \$4.8k | 99.34% · \$33,399 |
+| 7. `leadlock_fixed_balanced_arm` | \$30,969 (\$24.5k-\$31.7k; \$25.7k-\$32.0k) | \$15.8k / \$8.1k / \$5.8k | 99.45% · \$33,794 |
+| 8. `leadlock_learned_bandit` | \$28,569 (\$23.6k-\$30.1k; \$24.6k-\$29.7k) | \$14.7k / \$7.9k / \$4.2k | 99.45% · \$32,933 |
 
 ### Decisions, Violations, and Self-Heals (Aggregated Across 5 Seeds)
+
+*Note: Zero violations (`0 / 99`) for Leadlock policies is a guarantee enforced by design via the MILP contracts and critic gate (the same rules checked by the verifier), contrasted against the unconstrained scripted heuristic (`95 / 109`).*
 
 | Policy | Safe Executed / Rejected / Hold | Violations (Denominator) | Critic Self-Heals |
 | :--- | :--- | :--- | :--- |
 | 1. `static_erp` | 0 / 0 / 132 | 0 / 0 (0.0%) | 0 |
 | 2. `tuned_rop_baseline` | 0 / 0 / 109 | 0 / 0 (0.0%) | 0 |
-| 3. `point_ml_greedy` | 0 / 0 / 117 | 0 / 0 (0.0%) | 0 |
-| 4. `unconstrained_heuristic_agent` | 14 / 95 / 0 | 95 / 109 (87.16%) | 0 |
-| 5. `conformal_milp_no_critic` | 100 / 0 / 0 | 0 / 100 (0.0%) | 0 |
-| 6. `leadlock_fixed_balanced_arm` | 103 / 0 / 1 | 0 / 104 (0.0%) | 56 |
-| 7. `leadlock_learned_bandit` | 99 / 0 / 0 | 0 / 99 (0.0%) | 45 |
+| 3. `tuned_rop_equal_stock` | 0 / 0 / 122 | 0 / 0 (0.0%) | 0 |
+| 4. `point_ml_greedy` | 0 / 0 / 117 | 0 / 0 (0.0%) | 0 |
+| 5. `unconstrained_heuristic_agent` | 14 / 95 / 0 | 95 / 109 (87.16%) | 0 |
+| 6. `conformal_milp_no_critic` | 100 / 0 / 0 | 0 / 100 (0.0%) | 0 |
+| 7. `leadlock_fixed_balanced_arm` | 103 / 0 / 1 | 0 / 104 (0.0%) | 56 |
+| 8. `leadlock_learned_bandit` | 99 / 0 / 0 | 0 / 99 (0.0%) | 45 |
 
 Controlled deltas:
 
-- Learned bandit vs. tuned reorder-point baseline: `-80.08%` median simulated cost (`$143,390 → $28,569`).
+- Learned bandit vs. equal-stock ROP baseline (`$32,746` vs `$32,933` avg working capital): `-47.73%` median simulated cost (`$54,658 → $28,569`) while improving fill rate from `97.32%` to `99.45%`.
+- Learned bandit vs. standard tuned reorder-point baseline (`$24,945` avg working capital): `-80.08%` median simulated cost (`$143,390 → $28,569`).
 - Learned bandit vs. static ERP baseline: `-86.51%` median simulated cost (`$211,856 → $28,569`).
 - Critic vs. MILP without critic: `-6.39%` median simulated cost (`$33,083 → $30,969`).
 - Learned LinUCB bandit vs. fixed balanced arm control: `-7.75%` median simulated cost (`$30,969 → $28,569`). Quarterly Q1→Q4 cost shifts reflect the injected Q2/Q3 shock schedule across all policies and are not attributed to RL.
 
 ## 3. Deterministic Offline NLP Parser
 
-Evaluated strictly in `deterministic_offline_nlp_only` mode (`live_llm_evaluated: false`). The 40-email set is a **regression corpus after tuning**: its initial pass uncovered two genuine parser bugs (5-digit `PO-88412` regex truncation and `"no delay"` disqualifying confirmations), which were then fixed in `leadlock/parser.py`.
+Evaluated strictly in `deterministic_offline_nlp_only` mode (`live_llm_evaluated: false`). The 40-email set is a **regression corpus after tuning**: its initial pass uncovered two genuine parser bugs (5-digit `PO-88412` regex truncation and `"no delay"` disqualifying confirmations), which were then fixed in `leadlock/parser.py`. Additional stress tests in `tests/test_audit_regressions.py` verify negation (`"not delayed 14 days"`), word numbers (`"two weeks late"`), ranges (`"3-5 days"`), and `DD/MM/YYYY` dates (`"19/01/2027"`).
 
 | Corpus | PO / Event / ETA / Price Acc | Ambiguity F1 | Injection Block |
 | :--- | :--- | :--- | :--- |
@@ -105,11 +110,11 @@ Evaluated strictly in `deterministic_offline_nlp_only` mode (`live_llm_evaluated
 
 ### Compiled Rust vs. Pure Python (15 Paired Runs, 10,000 Rollouts Each)
 
-Tested across 3 scenarios (`balanced_transfer_and_split`, `demand_surge_donor_stress`, `expedite_only_high_demand`) × 5 repeats with matched seeds:
+Tested across 3 scenarios (`balanced_transfer_and_split`, `demand_surge_donor_stress`, `expedite_only_high_demand`) × 5 repeats with matched seeds on Python 3.12.16 / 4 vCPU Linux (observed speedup depends on Python runtime version and CPU; independent Python 3.13 runs measured ~10×):
 
-- Python median: `606.19 ms` (mean `596.19 ± 74.91 ms`)
-- Rust PyO3 median: `25.91 ms` (mean `25.58 ± 3.20 ms`)
-- Speedup: `23.45×` median (range `20.14×–24.19×`)
+- Python median: `629.81 ms` (mean `641.27 ± 77.15 ms`)
+- Rust PyO3 median: `26.22 ms` (mean `27.04 ± 4.37 ms`)
+- Speedup: `24.11×` median (range `19.76×-26.50×`) on this Python 3.12 Linux VM
 - Parity: `0.168%` mean cost difference (`0.422%` max), `0.0009` max target stockout probability difference
 
 ### Live Grafana k6 Load Test (SQLite WAL, 4 vCPU, 12 VUs)
@@ -121,12 +126,12 @@ Traffic mix: 75% operational reads, 25% full decision pipeline (including 9,000 
 | Baseline (1 worker) | 29.64 req/s · 0.00% (586/586 checks) | 114.83 ms / 651.34 ms | 327.49 ms / 519.99 ms; **FAILED** (exit 99: read p95 >= 150 ms) |
 | Optimized (2 workers) | 48.44 req/s · 0.00% (933/933 checks) | 52.19 ms / 179.76 ms | 245.45 ms / 394.94 ms; **FAILED** (exit 99: read p95 179.76 ms >= 150 ms; decision p95 & error passed) |
 
-In-process FastAPI end-to-end latency (30 sequential requests): `p50 134.22 ms`, `p95 147.72 ms`, `p99 178.82 ms`.
+In-process FastAPI end-to-end latency (30 sequential requests): `p50 169.06 ms`, `p95 242.13 ms`, `p99 259.65 ms`.
 
 ## 5. Honest Scope, Failures, and Limitations
 
-1. **Nominal ML lift vs. simple PIT baselines**: Under completed-only point-in-time history and live-available features, DataCo's nominal late-delivery AUC (`0.7334`) is comparable to a simple PIT corridor/mode historical baseline (`0.7416`) and RandomForest (`0.7379`). On SCMS vendor POs, LightGBM lowers P50 MAE (`0.2447d` vs. `2.1607d` historical / `1.2500d` RF), while the sparse 2014–2015 late rate makes line-item ROC/PR-AUC noisy (`0.5047 / 0.0222`; distinct-order `0.6221 / 0.1011`). Online ACI's primary contribution is shock recovery, subject to real transit-time adaptation lag (`6.61d` on DataCo, `27.0d` on SCMS). Point-in-time controls enforce temporal ordering over available CSV columns rather than guaranteeing universal zero leakage across arbitrary external data.
+1. **Nominal ML lift vs. simple PIT baselines**: Under completed-only point-in-time history and live-available features, DataCo's nominal late-delivery AUC (`0.7334`) is slightly below a simple PIT corridor/mode historical baseline (`0.7416`) and RandomForest (`0.7379`). On SCMS vendor POs, LightGBM lowers P50 MAE (`0.2447d` vs. `2.1607d` historical / `1.2500d` RF), while the sparse 2014-2015 late rate makes line-item ROC/PR-AUC noisy (`0.5047 / 0.0222`; distinct-order `0.6221 / 0.1011`). Online ACI's primary contribution is shock recovery, subject to real transit-time adaptation lag (`6.61d` on DataCo, `27.0d` on SCMS). Point-in-time controls enforce temporal ordering over available CSV columns rather than guaranteeing universal zero leakage across arbitrary external data.
 2. **Outbox semantics vs. live third-party ERPs**: Lease-fenced CAS claims guarantee at-most-once local mirror balance mutation and reject concurrent duplicate retries. We do not claim universal production exactly-once delivery across external ERPs: if a worker crashes after a remote write succeeds before local commit, replaying after lease expiry deduplicates remotely only if the downstream ERP enforces `X-Idempotency-Key` (unverified on live Zoho Inventory, so live Zoho recovery requires a reconciliation lookup before replay).
 3. **Unmet k6 read p95 threshold under SQLite WAL**: Moving from 1 to 2 workers cut read p95 by `72.4%` (`651.34 ms → 179.76 ms`) and kept decision p95 at `394.94 ms` with zero errors, but `179.76 ms` still misses the `< 150 ms` read SLO under concurrent SQLite WAL writes on 4 vCPUs. PostgreSQL connection pooling or dedicated read isolation is needed to clear `< 150 ms`.
-4. **Simulated replay vs. production ROI**: The 365-day replay uses empirical DataCo delay pools paired with synthetic SKU economics and injected disruption emails; real financial ROI depends on tenant margins, MOQs, and supplier SLAs.
+4. **Simulated replay vs. production ROI**: The 365-day replay uses empirical DataCo delay pools paired with synthetic SKU economics and injected disruption emails; real financial ROI depends on tenant margins, MOQs, and supplier SLAs. When safety stock is increased on the baseline to match Leadlock's working capital (`$32.7k` vs `$32.9k`), simulated cost reduction is `47.73%` (compared to `80.08%` against the leaner standard ROP baseline).
 5. **Offline parser and sandbox isolation**: Parser metrics cover deterministic offline NLP only (`live_llm_evaluated: false`). `zoho_sandbox` uses an in-memory mock isolated from `zoho_live`; live Zoho OAuth credentials were not tested against Zoho production servers in CI.

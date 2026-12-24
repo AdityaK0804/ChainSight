@@ -2,12 +2,13 @@ import React from 'react'
 import { useScene } from './Motion'
 import { Performance } from './Comparison'
 const replay = [
-  ['static_erp', 211856, '91.19% fill'],
-  ['tuned_rop_baseline', 143390, '94.74% fill'],
+  ['static_erp', 211856, '91.19% fill · $22.4k stock'],
+  ['tuned_rop_baseline', 143390, '94.74% fill · $24.9k stock'],
   ['unconstrained_heuristic_agent', 93558, '95/109 violations (87.16%) · scripted heuristic'],
-  ['conformal_milp_no_critic', 33083, '0/100 violations'],
-  ['leadlock_fixed_balanced_arm', 30969, '0/104 violations · −6.39% · RL control'],
-  ['leadlock_learned_bandit', 28569, '99.45% fill · 0/99 violations · −7.75% vs fixed arm'],
+  ['tuned_rop_equal_stock', 54658, '97.32% fill · $32.7k stock · equal-stock control'],
+  ['conformal_milp_no_critic', 33083, '0/100 violations (by design) · $33.4k stock'],
+  ['leadlock_fixed_balanced_arm', 30969, '0/104 violations (by design) · −6.39% · RL control'],
+  ['leadlock_learned_bandit', 28569, '99.45% fill · $32.9k stock · −47.7% vs equal-stock ROP'],
 ]
 export default function Benchmarks() {
   const [ref, progress] = useScene()
@@ -43,7 +44,10 @@ export default function Benchmarks() {
       <h3>Test methods and results</h3>
       <details>
         <summary>Controlled 5-Seed 365-Day Simulated Ablation</summary>
-        <p>Median simulated cost and service outcomes. These results do not measure live customer ROI.</p>
+        <p>
+          Median simulated cost and service outcomes across 8 policies, including an equal-stock ROP control
+          ($32.7k vs $32.9k average stock). These results do not measure live customer ROI.
+        </p>
         {replay.map(([name, value, outcome]) => (
           <div className="replay" key={name}>
             <code>{name}</code>
@@ -75,12 +79,14 @@ export default function Benchmarks() {
       <details>
         <summary>Kernel parity, offline parsing and load tests</summary>
         <p>
-          Rust PyO3 · 15 paired runs of 10,000 rollouts. Median 25.91ms versus Python 606.19ms. Reported
-          speedup 23.45× and mean cost parity 0.168%.
+          Rust PyO3 · 15 paired runs of 10,000 rollouts (Python 3.12, 4 vCPU Linux). Median 26.22ms versus
+          Python 629.81ms (24.11× median speedup; speedup varies by Python version and CPU). Mean cost parity
+          0.168%.
         </p>
         <p>
-          Deterministic Offline NLP Parser (curated 100 + unseen 40 holdout) · 100% match for PO, event, ETA
-          and price. Injection block rate 100% (8/8 and 5/5). <code>live_llm_evaluated: false</code>
+          Deterministic Offline NLP Parser (curated 100 + 40-email regression corpus after tuning) · 100%
+          match for PO, event, ETA and price. Injection block rate 100% (8/8 and 5/5).{' '}
+          <code>live_llm_evaluated: false</code>
         </p>
         <p>
           Live Grafana k6 · 12 virtual users, SQLite WAL, 2 workers. 48.44 req/s, 0.00% errors. Decision p95

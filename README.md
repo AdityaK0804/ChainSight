@@ -17,9 +17,9 @@ All figures come from [benchmarks/results/benchmark_report.json](benchmarks/resu
 | Metric | Result | Evaluation Context |
 | :--- | :--- | :--- |
 | Delay-shock coverage (DataCo) | 15.61% → 82.53% (line-item) | Injected +3.5d shock, delayed-label Online ACI (85.70% post-adaptation, 6.61d lag) |
-| Annual recovery cost (5-seed) | \$143,390 → \$28,569 (-80.1%) | Simulated 365-day replay vs. tuned reorder-point baseline (not live ROI) |
-| Service fill rate (5-seed) | 99.45% (0 / 99 violations) | Simulated 365-day replay across seeds 2026–2030 |
-| Monte Carlo critic speed | 23.45× median speedup | Compiled Rust PyO3 (25.91 ms) vs. Python (606.19 ms), 10k rollouts, 0.168% parity |
+| Annual recovery cost (matched stock) | \$54,658 → \$28,569 (-47.7%) | Simulated 5-seed 365d replay vs. equal-stock ROP (\$32.7k vs \$32.9k stock; -80.1% vs \$143,390 standard tuned ROP; not live ROI) |
+| Service fill rate (5-seed) | 99.45% (0 / 99 violations) | Simulated 365d replay (seeds 2026-2030); zero violations enforced by design via MILP + critic |
+| Monte Carlo critic speed | 24.11× median speedup | Compiled Rust PyO3 (26.22 ms) vs. Python (629.81 ms) on Python 3.12 / 4 vCPU Linux, 10k rollouts, 0.168% parity (varies by Python version and CPU) |
 
 ## Workflow
 
@@ -35,10 +35,10 @@ flowchart LR
     F --> G["Receipt feedback"]
 ```
 
-1. **Supplier signal**: Deterministic offline NLP (with optional LLM extraction and PDF/CSV/TXT attachment parsing) extracts PO identifiers, slip days, partial quantities, price deltas, and prompt-injection attempts. On the curated 100-email suite and a 40-email regression corpus after tuning (which informed two parser bug fixes), offline extraction scores 100% on PO, event, ETA, and price fields and blocks 13 of 13 injection tests.
+1. **Supplier signal**: Deterministic offline NLP (with optional LLM extraction and PDF/CSV/TXT attachment parsing) extracts PO identifiers, slip days (including word numbers, ranges, negation guards, and calendar dates), partial quantities, price deltas, and prompt-injection attempts. On the curated 100-email suite and a 40-email regression corpus after tuning (which informed parser fixes), offline extraction scores 100% on PO, event, ETA, and price fields and blocks 13 of 13 injection tests.
 2. **Point-in-time forecast**: A LightGBM quantile forecaster and isotonic classifier use completed-only historical shipments with group-disjoint splits and label embargoes. Order-time bounds are frozen for delayed-label Adaptive Conformal Inference (ACI), while later supplier-email rescores are versioned separately.
-3. **MILP plan and risk critic**: SciPy HiGHS solves exact transfer, backup split-PO, and expedite quantities under stock, MOQ, capacity, and budget contracts. A GIL-free Rust PyO3 Monte Carlo critic stress-tests candidates across nominal, demand-surge, and tail-delay regimes using common random numbers, tightening donor warehouse reserves when risk breaches or returning a terminal blocked state when no safe plan exists.
-4. **Approval, outbox, and receipt feedback**: Proposals enforce role-based approvals, fresh-state revalidation on inline edits or price drift, atomic lease-fenced outbox dispatch, and immutable decision traces. Completed PO receipts close delayed-label ACI calibration, timestamp-ordered Page's CUSUM drift detection, and a contextual LinUCB risk-posture bandit.
+3. **MILP plan and risk critic**: SciPy HiGHS solves exact transfer, backup split-PO, and expedite quantities under stock, MOQ, capacity, and budget contracts, accounting for cancellations, already-delivered POs, dynamic countdown ETAs, and active backup orders. A GIL-free Rust PyO3 Monte Carlo critic stress-tests candidates across nominal, demand-surge, and tail-delay regimes using common random numbers, tightening donor warehouse reserves when risk breaches or returning a terminal blocked state when no safe plan exists.
+4. **Approval, outbox, and receipt feedback**: Proposals enforce role-based approvals, fresh-state revalidation on inline edits or price drift, lease-fenced outbox dispatch with stuck-proposal recovery, and immutable decision traces. Atomic PO receipts increment SKU and destination warehouse stock and close delayed-label ACI calibration, timestamp-ordered Page's CUSUM drift detection, and a contextual LinUCB risk-posture bandit strictly once per completed PO.
 
 See [docs/architecture.md](docs/architecture.md) for detailed component diagrams, failure-path sequences, and the repository layout, and [docs/api.md](docs/api.md) for the complete endpoint and RBAC reference.
 
@@ -46,9 +46,9 @@ See [docs/architecture.md](docs/architecture.md) for detailed component diagrams
 
 Leadlock runs standalone with bulk CSV import and a local SQLite WAL or PostgreSQL mirror, or sits beside an external system via webhooks:
 
-- **Tested integrations**: Standalone CSV sync and an isolated in-memory Zoho Inventory mock (`zoho_sandbox`) are exercised by the automated test suite.
-- **Generic webhook compatibility**: Any ERP or middleware capable of sending HMAC-SHA256 signed JSON payloads can integrate through `/v1/webhooks/erp/{tenant_id}/{connector}` for order upserts, stock adjustments, and receipts, and receive outbound action webhooks.
-- **Live Zoho connector**: `zoho_live` is kept strictly separate from `zoho_sandbox` and has not been tested against Zoho production servers in CI.
+- **Tested integrations**: Standalone CSV sync (with warehouse-balance reconciliation and finite-number validation) and an isolated in-memory Zoho Inventory mock (`zoho_sandbox`) are exercised by the automated test suite.
+- **Generic webhook compatibility**: Any ERP or middleware capable of sending HMAC-SHA256 signed JSON payloads can integrate through `/v1/webhooks/erp/{tenant_id}/{connector}` once an owner generates or configures a unique workspace signing secret via `POST /v1/connectors/webhook-secret/rotate` or `PUT /v1/connectors/config`.
+- **Live Zoho connector**: `zoho_live` is kept strictly separate from `zoho_sandbox`, supports OAuth2 refresh tokens and Zoho `item_id`/`warehouse_id`/`vendor_id` mapping (failing fast if live IDs are unmapped), and has not been tested against Zoho production servers in CI.
 
 ## Quickstart
 
@@ -71,12 +71,14 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 VIRTUAL_ENV=$(pwd)/.venv .venv/bin/maturin develop --release --manifest-path rust/leadlock_sim/Cargo.toml
 
-# Train the offline forecaster artifact (the API never retrains inside requests)
+# Run the backend test suite (works on a fresh clone using an in-memory synthetic fixture when artifacts/ is absent)
+.venv/bin/pytest -v tests/
+
+# Train the offline DataCo forecaster artifact (required before starting the live API; never retrains inside requests)
 .venv/bin/python scripts/train_forecaster.py
 
-# Run the end-to-end walkthrough and test suite
+# Run the end-to-end walkthrough
 .venv/bin/python scripts/live_demo_trace.py
-.venv/bin/pytest -v tests/
 
 # Start the API and open Swagger UI at http://localhost:8001/docs
 .venv/bin/uvicorn api.main:app --workers 2 --port 8001
@@ -107,21 +109,21 @@ The root Dockerfile builds the Rust extension and runs one FastAPI worker. Point
 - `LEADLOCK_DATABASE_URL` takes the pooled PostgreSQL URL. For Neon use `sslmode=verify-full` and `sslrootcert=/etc/ssl/certs/ca-certificates.crt` in this image.
 - `LEADLOCK_JWT_SECRET` must be a stable, randomly generated secret of at least 32 characters. Rotating it ends existing sessions.
 - `LEADLOCK_CORS_ORIGINS` lists the allowed HTTPS frontend origins, separated by commas.
-- `LEADLOCK_LOCAL_ACTIONS_ONLY=1` keeps operations in the workspace or Zoho sandbox and disables external ERP dispatch. Set `VITE_LOCAL_ACTIONS_ONLY=true` alongside `VITE_API_URL` on the frontend for that configuration.
+- `LEADLOCK_LOCAL_ACTIONS_ONLY=1` keeps operations in the workspace or Zoho sandbox and disables external ERP dispatch and inbound ERP webhooks. Set `VITE_LOCAL_ACTIONS_ONLY=true` alongside `VITE_API_URL` on the frontend for that configuration.
 - Mount a trusted offline model as `/etc/secrets/forecast.b64`. Encode the trained pickle with `base64.b64encode(zlib.compress(model_bytes, 9))` and set `LEADLOCK_MODEL_SHA256` to the lowercase SHA-256 hex digest of the original bytes. Only use artifacts trained and verified by the service operator. Keep the model, database URL and JWT secret out of Git and frontend builds.
 
 Verify `/health` reports the native kernel and model loaded before enabling the frontend API URL. Free services can sleep when idle, and the first sign-in may take longer. Use sample data for public trials.
 
 ## Limitations
 
-- **Nominal ML lift**: Under strict point-in-time history, nominal DataCo late-delivery AUC (0.7334) is comparable to a simple corridor/mode historical baseline (0.7416). Conformal adaptation provides its main gain during regime shocks, subject to transit-time adaptation lag.
-- **Simulated replay vs. live ROI**: The 365-day ablation pairs empirical DataCo delay distributions with synthetic SKU economics and injected disruption emails rather than live production financials.
+- **Nominal ML lift**: Under strict point-in-time history, nominal DataCo late-delivery AUC (0.7334) is slightly below a simple corridor/mode historical baseline (0.7416). Conformal adaptation provides its main gain during regime shocks, subject to transit-time adaptation lag.
+- **Simulated replay vs. live ROI**: The 365-day ablation pairs empirical DataCo delay distributions with synthetic SKU economics and injected disruption emails rather than live production financials. At equal working capital (\$32.7k vs \$32.9k), simulated cost drops 47.7% (vs 80.1% against the leaner standard ROP baseline).
 - **Load-test read SLO**: Under Grafana k6 load testing (12 VUs on SQLite WAL, 2 workers), decision pipeline p95 passed at 394.94 ms with 0% errors, but read p95 reached 179.76 ms and failed the 150 ms threshold. PostgreSQL connection pooling is needed to clear that target.
 - **External ERP delivery semantics**: Lease-fenced outbox claims prevent concurrent duplicate dispatches and guarantee at-most-once local mirror updates, but universal exactly-once remote delivery requires downstream idempotency verification or reconciliation before replay.
-- **Offline parser evaluation**: Parser accuracy covers deterministic offline rules only; live LLM providers and live Zoho endpoints were not evaluated in CI.
+- **Auth recovery and live connectors**: Login is rate-limited and supports member removal, but email verification and password-reset flows are not yet built. Parser accuracy covers deterministic offline rules only; live LLM providers and live Zoho production servers were not evaluated in CI.
 
 ## Documentation
 
 - [docs/architecture.md](docs/architecture.md): Component diagrams, failure-path sequence, and directory layout
 - [docs/api.md](docs/api.md): Authentication modes, RBAC matrix, and full REST/webhook reference
-- [docs/benchmarks.md](docs/benchmarks.md): Dataset checksums, same-split baselines, 5-seed replay tables, and k6 load test details
+- [docs/benchmarks.md](docs/benchmarks.md): Dataset checksums, same-split baselines, 8-policy 5-seed replay tables, and k6 load test details

@@ -1,6 +1,6 @@
 {
   "reproducibility": {
-    "generated_at_utc": "2026-12-23T10:49:17.515265+00:00",
+    "generated_at_utc": "2026-12-24T04:55:22.746228+00:00",
     "global_seed": 42,
     "ablation_seeds": [
       2026,
@@ -612,6 +612,201 @@
               30461.61,
               70340.92,
               15198.57
+            ],
+            "bandit_pulls": null,
+            "seed": 2030
+          }
+        ]
+      },
+      "tuned_rop_equal_stock": {
+        "policy": "tuned_rop_equal_stock",
+        "is_scripted_heuristic_not_llm": false,
+        "total_cost_usd": {
+          "median": 54658.2,
+          "mean": 58849.4,
+          "min": 51898.96,
+          "max": 70715.21,
+          "ci95_low": 51858.2207,
+          "ci95_high": 65840.5793
+        },
+        "stockout_cost_usd": {
+          "median": 46802.17,
+          "mean": 50961.908,
+          "min": 43822.47,
+          "max": 62960.99,
+          "ci95_low": 43890.4004,
+          "ci95_high": 58033.4156
+        },
+        "holding_cost_usd": {
+          "median": 7859.1,
+          "mean": 7887.494,
+          "min": 7754.22,
+          "max": 8076.49,
+          "ci95_low": 7784.4357,
+          "ci95_high": 7990.5523
+        },
+        "action_cost_usd": {
+          "median": 0.0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0
+        },
+        "avg_working_capital_usd": {
+          "median": 32746.27,
+          "mean": 32864.568,
+          "min": 32309.27,
+          "max": 33652.04,
+          "ci95_low": 32435.1657,
+          "ci95_high": 33293.9703
+        },
+        "fill_rate": {
+          "median": 0.9732,
+          "mean": 0.9749,
+          "min": 0.9723,
+          "max": 0.9787,
+          "ci95_low": 0.9724,
+          "ci95_high": 0.9774
+        },
+        "decision_counts_across_seeds": {
+          "disruption_events_seen": 122,
+          "safe_executed_decisions": 0,
+          "rejected_or_blocked_proposals": 0,
+          "no_decision_holds": 122
+        },
+        "constraint_violations_total": 0,
+        "constraint_violation_denominator": 0,
+        "constraint_violation_rate_pct": 0.0,
+        "critic_self_heals_total": 0,
+        "median_quarterly_costs_usd": [
+          21883.82,
+          10171.0,
+          20077.92,
+          5769.32
+        ],
+        "per_seed_runs": [
+          {
+            "policy": "tuned_rop_equal_stock",
+            "total_cost_usd": 54658.2,
+            "stockout_cost_usd": 46802.17,
+            "holding_cost_usd": 7856.03,
+            "action_cost_usd": 0.0,
+            "fill_rate": 0.9731,
+            "avg_working_capital_usd": 32733.47,
+            "disruption_events_seen": 26,
+            "safe_executed_decisions": 0,
+            "rejected_or_blocked_proposals": 0,
+            "no_decision_holds": 26,
+            "constraint_violations": 0,
+            "violation_denominator": 0,
+            "constraint_violation_rate_pct": 0.0,
+            "critic_self_heals": 0,
+            "quarterly_costs_usd": [
+              20439.71,
+              9586.37,
+              20077.92,
+              4554.19
+            ],
+            "bandit_pulls": null,
+            "seed": 2026
+          },
+          {
+            "policy": "tuned_rop_equal_stock",
+            "total_cost_usd": 63362.0,
+            "stockout_cost_usd": 55502.9,
+            "holding_cost_usd": 7859.1,
+            "action_cost_usd": 0.0,
+            "fill_rate": 0.9723,
+            "avg_working_capital_usd": 32746.27,
+            "disruption_events_seen": 25,
+            "safe_executed_decisions": 0,
+            "rejected_or_blocked_proposals": 0,
+            "no_decision_holds": 25,
+            "constraint_violations": 0,
+            "violation_denominator": 0,
+            "constraint_violation_rate_pct": 0.0,
+            "critic_self_heals": 0,
+            "quarterly_costs_usd": [
+              21228.63,
+              12187.74,
+              24107.11,
+              5838.53
+            ],
+            "bandit_pulls": null,
+            "seed": 2027
+          },
+          {
+            "policy": "tuned_rop_equal_stock",
+            "total_cost_usd": 70715.21,
+            "stockout_cost_usd": 62960.99,
+            "holding_cost_usd": 7754.22,
+            "action_cost_usd": 0.0,
+            "fill_rate": 0.9732,
+            "avg_working_capital_usd": 32309.27,
+            "disruption_events_seen": 25,
+            "safe_executed_decisions": 0,
+            "rejected_or_blocked_proposals": 0,
+            "no_decision_holds": 25,
+            "constraint_violations": 0,
+            "violation_denominator": 0,
+            "constraint_violation_rate_pct": 0.0,
+            "critic_self_heals": 0,
+            "quarterly_costs_usd": [
+              27372.84,
+              11206.27,
+              26230.54,
+              5905.56
+            ],
+            "bandit_pulls": null,
+            "seed": 2028
+          },
+          {
+            "policy": "tuned_rop_equal_stock",
+            "total_cost_usd": 53612.63,
+            "stockout_cost_usd": 45721.01,
+            "holding_cost_usd": 7891.63,
+            "action_cost_usd": 0.0,
+            "fill_rate": 0.9773,
+            "avg_working_capital_usd": 32881.79,
+            "disruption_events_seen": 24,
+            "safe_executed_decisions": 0,
+            "rejected_or_blocked_proposals": 0,
+            "no_decision_holds": 24,
+            "constraint_violations": 0,
+            "violation_denominator": 0,
+            "constraint_violation_rate_pct": 0.0,
+            "critic_self_heals": 0,
+            "quarterly_costs_usd": [
+              21883.82,
+              7439.91,
+              18519.59,
+              5769.32
+            ],
+            "bandit_pulls": null,
+            "seed": 2029
+          },
+          {
+            "policy": "tuned_rop_equal_stock",
+            "total_cost_usd": 51898.96,
+            "stockout_cost_usd": 43822.47,
+            "holding_cost_usd": 8076.49,
+            "action_cost_usd": 0.0,
+            "fill_rate": 0.9787,
+            "avg_working_capital_usd": 33652.04,
+            "disruption_events_seen": 22,
+            "safe_executed_decisions": 0,
+            "rejected_or_blocked_proposals": 0,
+            "no_decision_holds": 22,
+            "constraint_violations": 0,
+            "violation_denominator": 0,
+            "constraint_violation_rate_pct": 0.0,
+            "critic_self_heals": 0,
+            "quarterly_costs_usd": [
+              22248.46,
+              10171.0,
+              17159.97,
+              2319.53
             ],
             "bandit_pulls": null,
             "seed": 2030
@@ -1622,6 +1817,7 @@
     "controlled_comparisons": {
       "leadlock_learned_vs_static_erp_cost_delta_pct": 86.51,
       "leadlock_learned_vs_tuned_rop_cost_delta_pct": 80.08,
+      "leadlock_learned_vs_equal_stock_rop_cost_delta_pct": 47.73,
       "critic_impact_vs_milp_no_critic_cost_delta_pct": 6.39,
       "rl_bandit_vs_fixed_balanced_arm_cost_delta_pct": 7.75,
       "rl_attribution_note": "Q1->Q4 quarterly cost curves reflect the injected Q2/Q3 port shock schedule across all policies. True RL impact is isolated solely by comparing leadlock_learned_bandit against leadlock_fixed_balanced_arm.",
@@ -1743,15 +1939,15 @@
     "repeats_per_scenario": 5,
     "total_paired_runs": 15,
     "rust_kernel_available": true,
-    "python_median_ms": 606.19,
-    "python_mean_ms": 596.19,
-    "python_std_ms": 74.91,
-    "rust_median_ms": 25.91,
-    "rust_mean_ms": 25.58,
-    "rust_std_ms": 3.2,
-    "speedup_median_x": 23.45,
-    "speedup_min_x": 20.14,
-    "speedup_max_x": 24.19,
+    "python_median_ms": 629.81,
+    "python_mean_ms": 641.27,
+    "python_std_ms": 77.15,
+    "rust_median_ms": 26.22,
+    "rust_mean_ms": 27.04,
+    "rust_std_ms": 4.37,
+    "speedup_median_x": 24.11,
+    "speedup_min_x": 19.76,
+    "speedup_max_x": 26.5,
     "mean_cost_parity_diff_pct": 0.168,
     "max_cost_parity_diff_pct": 0.422,
     "max_target_stockout_prob_diff": 0.0009,
@@ -1759,27 +1955,27 @@
       {
         "scenario": "balanced_transfer_and_split",
         "repeats": 5,
-        "python_median_ms": 606.19,
-        "rust_median_ms": 25.91,
-        "speedup_median_x": 23.39,
+        "python_median_ms": 629.81,
+        "rust_median_ms": 26.12,
+        "speedup_median_x": 24.11,
         "mean_cost_parity_diff_pct": 0.146,
         "max_target_prob_parity_diff": 0.0009
       },
       {
         "scenario": "demand_surge_donor_stress",
         "repeats": 5,
-        "python_median_ms": 675.22,
-        "rust_median_ms": 28.96,
-        "speedup_median_x": 23.32,
+        "python_median_ms": 722.6,
+        "rust_median_ms": 32.2,
+        "speedup_median_x": 22.44,
         "mean_cost_parity_diff_pct": 0.14,
         "max_target_prob_parity_diff": 0.0
       },
       {
         "scenario": "expedite_only_high_demand",
         "repeats": 5,
-        "python_median_ms": 500.19,
-        "rust_median_ms": 21.01,
-        "speedup_median_x": 23.81,
+        "python_median_ms": 551.34,
+        "rust_median_ms": 21.32,
+        "speedup_median_x": 25.86,
         "mean_cost_parity_diff_pct": 0.218,
         "max_target_prob_parity_diff": 0.0
       }
@@ -1787,10 +1983,10 @@
   },
   "fastapi_inprocess_e2e_latency": {
     "requests": 30,
-    "p50_ms": 134.22,
-    "p95_ms": 147.72,
-    "p99_ms": 178.82,
-    "mean_ms": 136.71,
-    "std_ms": 12.01
+    "p50_ms": 169.06,
+    "p95_ms": 242.13,
+    "p99_ms": 259.65,
+    "mean_ms": 176.22,
+    "std_ms": 28.7
   }
 }

@@ -115,6 +115,9 @@ class PurchaseOrderRecord(Base):
     unit_price: Mapped[float] = mapped_column(Float)
     scheduled_days: Mapped[int] = mapped_column(Integer, default=10)
     eta_days_from_now: Mapped[int] = mapped_column(Integer, default=7)
+    expected_arrival_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    parent_po_number: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    source_proposal_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(32), default="open")
     # Persisted exact forecast metadata & raw quantiles for auditability and exact ACI updates
     conformal_p90_delay: Mapped[float] = mapped_column(Float, default=0.0)
@@ -211,6 +214,8 @@ class DecisionProposalRecord(Base):
     # States: blocked | pending_approval | auto_executed | processing | approved | execution_failed | rejected | rolling_back | rolled_back
     status: Mapped[str] = mapped_column(String(32), default="pending_approval")
     execution_status: Mapped[str] = mapped_column(String(32), default="not_started")
+    processing_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    processing_lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     edited_by_human: Mapped[bool] = mapped_column(Boolean, default=False)
     erp_writeback_log: Mapped[list] = mapped_column(JSON, default=list)
     expected_savings_usd: Mapped[float] = mapped_column(Float, default=0.0)
@@ -287,8 +292,17 @@ class TenantConnectorConfigRecord(Base):
     zoho_org_id: Mapped[str] = mapped_column(String(100), default="")
     zoho_base_url: Mapped[str] = mapped_column(String(200), default="https://www.zohoapis.in/inventory/v1")
     zoho_access_token: Mapped[str] = mapped_column(String(512), default="")
+    zoho_refresh_token: Mapped[str] = mapped_column(String(512), default="")
+    zoho_client_id: Mapped[str] = mapped_column(String(200), default="")
+    zoho_client_secret: Mapped[str] = mapped_column(String(256), default="")
+    zoho_accounts_url: Mapped[str] = mapped_column(String(200), default="https://accounts.zoho.in")
+    zoho_token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    zoho_item_id_map: Mapped[dict] = mapped_column(JSON, default=dict)
+    zoho_warehouse_id_map: Mapped[dict] = mapped_column(JSON, default=dict)
+    zoho_vendor_id_map: Mapped[dict] = mapped_column(JSON, default=dict)
     outbound_webhook_url: Mapped[str] = mapped_column(String(300), default="")
-    webhook_signing_secret: Mapped[str] = mapped_column(String(128), default="leadlock-webhook-secret")
+    # Empty by default: inbound/outbound webhooks stay disabled until the workspace configures a unique secret.
+    webhook_signing_secret: Mapped[str] = mapped_column(String(128), default="")
     is_live_mode: Mapped[bool] = mapped_column(Boolean, default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 

@@ -21,6 +21,7 @@ from ..schemas import (
 )
 from ..services.decisions import (
     ingest_email_and_propose,
+    recover_stuck_proposals,
     retry_proposal_execution,
     revalidate_and_decide_proposal,
     rollback_proposal_execution,
@@ -227,6 +228,18 @@ async def rollback_proposal(
         actor_email=auth.email,
         proposal_id=proposal_id,
         connector_mode=connector_mode,
+    )
+
+
+@router.post("/v1/proposals/recover-stuck", tags=["Signals & Decisions"])
+async def recover_stuck(
+    auth: AuthContext = Depends(require_roles("owner", "buyer")),
+    db: Session = Depends(get_db),
+):
+    return await recover_stuck_proposals(
+        db=db,
+        tenant_id=auth.tenant_id,
+        actor_email=auth.email,
     )
 
 

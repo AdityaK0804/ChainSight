@@ -51,19 +51,48 @@ class ParsedSupplierSignal(BaseModel):
     evidence_spans: List[str] = Field(default_factory=list)
 
 
+_NUM_WORDS: Dict[str, int] = {
+    "a": 1, "an": 1, "one": 1, "two": 2, "couple": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+    "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
+    "eighteen": 18, "nineteen": 19, "twenty": 20, "fortnight": 14,
+}
+_NUM_TOKEN = (
+    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+    r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|a\s+couple(?:\s+of)?|a|an)"
+)
+_RANGE_OR_NUM = rf"({_NUM_TOKEN})(?:\s*(?:[-–—]|to)\s*({_NUM_TOKEN}))?"
+
 _PO_PATTERN = re.compile(r"\b(PO(?:[-\s#]+)?\d{2,8}(?:-\d{2,6})?)\b", re.IGNORECASE)
 _WEEKS_DELAY_PATTERN = re.compile(
-    r"(?:delay(?:ed)?|delyed|delaid|slip(?:ped|ed|ping|s)?|push(?:ed|d)?\s*(?:back|out)?|late\s+by|postponed)\s*(?:by|for|about|approx\.?)?\s*(\d+)\s*(?:weeks?|wks?)",
+    rf"(?:delay(?:ed)?|delyed|delaid|slip(?:ped|ed|ping|s)?|push(?:ed|d)?\s*(?:back|out)?|late\s+by|postponed|behind\s+by)\s*(?:by|for|about|approx\.?)?\s*{_RANGE_OR_NUM}\s*(?:weeks?|wks?)\b",
     re.IGNORECASE,
 )
 _DAYS_DELAY_PATTERN = re.compile(
-    r"(?:delay(?:ed)?|delyed|delaid|slip(?:ped|ed|ping|s)?|push(?:ed|d)?\s*(?:back|out)?|late\s+by|postponed|add(?:ing)?|extra)\s*(?:by|for|about|approx\.?)?\s*(\d+)\s*(?:business\s+|working\s+|calendar\s+)?days?",
+    rf"(?:delay(?:ed)?|delyed|delaid|slip(?:ped|ed|ping|s)?|push(?:ed|d)?\s*(?:back|out)?|late\s+by|postponed|add(?:ing)?|extra|behind\s+by)\s*(?:by|for|about|approx\.?)?\s*{_RANGE_OR_NUM}\s*(?:business\s+|working\s+|calendar\s+)?days?\b",
     re.IGNORECASE,
 )
-_BARE_WEEKS_PATTERN = re.compile(r"(\d+)\s*(?:weeks?|wks?)\s*(?:late|delay|dely|behind)", re.IGNORECASE)
-_BARE_DAYS_PATTERN = re.compile(r"(\d+)\s*days?\s*(?:late|delay|dely|behind)", re.IGNORECASE)
+_BARE_WEEKS_PATTERN = re.compile(rf"\b{_RANGE_OR_NUM}\s*(?:weeks?|wks?)\s*(?:late|delay(?:ed)?|dely|behind)\b", re.IGNORECASE)
+_BARE_DAYS_PATTERN = re.compile(
+    rf"\b{_RANGE_OR_NUM}\s*(?:business\s+|working\s+|calendar\s+)?days?\s*(?:late|delay(?:ed)?|dely|behind)\b",
+    re.IGNORECASE,
+)
+_FORTNIGHT_DELAY_PATTERN = re.compile(
+    r"(?:delay(?:ed)?|late|slip(?:ped)?|push(?:ed)?\s*(?:back|out)?|postponed)[^.\n]{0,20}\bfortnight\b",
+    re.IGNORECASE,
+)
 
-# Calendar-date patterns for revised ETA ("pushed to Jan 18", "new ETA 2027-01-15", "moved to 15-Feb-2027")
+# Local negation cue immediately preceding a delay or cancellation verb
+_NEGATION_BEFORE_PAT = re.compile(
+    r"(?:\b(?:not|no|never|without|no\s+longer|isn't|isnt|aren't|arent|wasn't|wasnt|won't|wont|will\s+not|cannot|can't)\b\s*(?:be|been|being|any|a)?\s*)$",
+    re.IGNORECASE,
+)
+_NEGATED_DELAY_CONFIRM_PAT = re.compile(
+    r"\b(?:not|no\s+longer|never|isn't|wasn't|won't\s+be|will\s+not\s+be)\s+(?:delayed|late|postponed|slipped|pushed\s+back)\b|\bno\s+delay(?:s)?\b",
+    re.IGNORECASE,
+)
+
+# Calendar-date patterns for revised ETA ("pushed to Jan 18", "new ETA 2027-01-15", "15-Feb-2027", "19/01/2027", "01/19/2027")
 _MONTHS = {
     "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
     "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6,
@@ -71,15 +100,19 @@ _MONTHS = {
     "oct": 10, "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
 }
 _ISO_DATE_PAT = re.compile(
-    r"(?:eta|delivery|deliver(?:ed|ing)?|moved|pushed|revised|rescheduled|arriving|arrival|ship(?:ping|ped)?|to|on|by)[^.\n]{0,20}?\b(20\d{2}-\d{2}-\d{2})\b",
+    r"(?:eta|delivery|deliver(?:ed|ing)?|moved|pushed|revised|rescheduled|arriving|arrival|ship(?:ping|ped)?|to|on|by)[^.\n]{0,24}?\b(20\d{2}-\d{2}-\d{2})\b",
+    re.IGNORECASE,
+)
+_SLASH_DATE_PAT = re.compile(
+    r"(?:(?:eta|delivery|deliver(?:ed|ing)?|moved|pushed|revised|rescheduled|arriving|arrival|ship(?:ping|ped)?|to|on|by)[^.\n]{0,24}?)?\b(\d{1,2})[/.](\d{1,2})[/.](20\d{2})\b",
     re.IGNORECASE,
 )
 _DMY_MON_PAT = re.compile(
-    r"(?:eta|delivery|deliver(?:ed|ing)?|moved|pushed|revised|rescheduled|arriving|arrival|to|on|by)[^.\n]{0,20}?\b(\d{1,2})[-\s](Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?:[-\s,]+(20\d{2}))?\b",
+    r"(?:eta|delivery|deliver(?:ed|ing)?|moved|pushed|revised|rescheduled|arriving|arrival|to|on|by)[^.\n]{0,24}?\b(\d{1,2})[-\s](Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?:[-\s,]+(20\d{2}))?\b",
     re.IGNORECASE,
 )
 _MON_D_PAT = re.compile(
-    r"(?:eta|delivery|deliver(?:ed|ing)?|moved|pushed|revised|rescheduled|arriving|arrival|to|on|by)[^.\n]{0,20}?\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(20\d{2}))?\b",
+    r"(?:eta|delivery|deliver(?:ed|ing)?|moved|pushed|revised|rescheduled|arriving|arrival|to|on|by)[^.\n]{0,24}?\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(20\d{2}))?\b",
     re.IGNORECASE,
 )
 
@@ -135,6 +168,52 @@ _REASON_RULES = [
     ("weather_disruption", ("typhoon", "storm", "flood", "monsoon", "weather", "hurricane")),
     ("price_inflation", ("tariff", "inflation", "freight surcharge", "price", "cost increase")),
 ]
+
+
+def _parse_num_token(tok: Optional[str]) -> Optional[int]:
+    if not tok:
+        return None
+    cleaned = re.sub(r"\s+", " ", tok.strip().lower())
+    if cleaned.startswith("a couple"):
+        return 2
+    if cleaned.isdigit():
+        return int(cleaned)
+    return _NUM_WORDS.get(cleaned)
+
+
+def _extract_range_or_num(m: re.Match) -> int:
+    lo = _parse_num_token(m.group(1))
+    hi = _parse_num_token(m.group(2)) if m.lastindex and m.lastindex >= 2 else None
+    if hi is not None and lo is not None:
+        # Use conservative upper bound of a stated delay range (e.g. "3-5 days" -> 5 days)
+        return max(lo, hi)
+    return lo or 0
+
+
+def _is_negated_match(text: str, start_idx: int) -> bool:
+    prefix = text[max(0, start_idx - 32) : start_idx]
+    # Stop looking across sentence boundaries
+    for sep in (".", "!", "?", ";", "\n"):
+        pos = prefix.rfind(sep)
+        if pos != -1:
+            prefix = prefix[pos + 1 :]
+    return bool(_NEGATION_BEFORE_PAT.search(prefix))
+
+
+def _first_non_negated_match(pattern: re.Pattern, text: str) -> Optional[re.Match]:
+    for m in pattern.finditer(text):
+        if not _is_negated_match(text, m.start()):
+            return m
+    return None
+
+
+def _has_non_negated_cancellation(text: str) -> bool:
+    lower = text.lower()
+    for word in _CANCEL_WORDS:
+        for m in re.finditer(re.escape(word), lower):
+            if not _is_negated_match(lower, m.start()):
+                return True
+    return False
 
 
 def extract_text_from_attachment(filename: str, content_bytes: bytes) -> str:
@@ -206,6 +285,23 @@ def _extract_revised_date(text: str, ref_date: date) -> Optional[date]:
         except ValueError:
             pass
 
+    if m := _SLASH_DATE_PAT.search(text):
+        p1, p2, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        # Disambiguate DD/MM/YYYY vs MM/DD/YYYY (prefer DD/MM/YYYY when p1 > 12, MM/DD/YYYY when p2 > 12)
+        candidates: List[tuple[int, int]] = []
+        if p1 > 12 and 1 <= p2 <= 12:
+            candidates.append((p2, p1))
+        elif p2 > 12 and 1 <= p1 <= 12:
+            candidates.append((p1, p2))
+        else:
+            candidates.append((p2, p1))
+            candidates.append((p1, p2))
+        for mon, dy in candidates:
+            try:
+                return date(year, mon, dy)
+            except ValueError:
+                continue
+
     return None
 
 
@@ -247,7 +343,7 @@ def parse_supplier_email_deterministic(
     known_open_pos: Optional[Dict[str, Dict]] = None,
     reference_date: Optional[date] = None,
 ) -> ParsedSupplierSignal:
-    """Fast, reproducible offline parser with calendar-date parsing, confidence calibration, and injection shield."""
+    """Fast, reproducible offline parser with calendar-date parsing, negation guard, confidence calibration, and injection shield."""
     text = raw_text.strip()
     lower = text.lower()
     known = known_open_pos or {}
@@ -275,28 +371,32 @@ def parse_supplier_email_deterministic(
             po_number = po_matches[0]
             evidence.append(f"unverified_po:{po_number}")
 
-    # 2. Cancellation or confirmation detection
-    is_cancel = any(w in lower for w in _CANCEL_WORDS)
-    lower_without_no_delay = lower.replace("no delay", "")
-    is_confirm = any(w in lower for w in _CONFIRM_WORDS) and not any(
-        w in lower_without_no_delay for w in ("delay", "dely", "slip", "late", "push", "partial", "only ", "moved to", "revised")
+    # 2. Cancellation or confirmation detection (negation-aware)
+    is_cancel = _has_non_negated_cancellation(text)
+    has_negated_delay = bool(_NEGATED_DELAY_CONFIRM_PAT.search(text))
+    cleaned_for_confirm = _NEGATED_DELAY_CONFIRM_PAT.sub("", lower)
+    is_confirm = (any(w in lower for w in _CONFIRM_WORDS) or has_negated_delay) and not any(
+        w in cleaned_for_confirm for w in ("delay", "dely", "slip", "late", "push", "partial", "only ", "moved to", "revised")
     )
 
-    # 3. Relative ETA slip OR absolute calendar-date extraction
+    # 3. Relative ETA slip (supports word numbers, ranges, and ignores negated clauses) OR absolute calendar date
     eta_slip = 0
     revised_eta_iso: Optional[str] = None
-    if m := _WEEKS_DELAY_PATTERN.search(text):
-        eta_slip = int(m.group(1)) * 7
+    if m := _first_non_negated_match(_WEEKS_DELAY_PATTERN, text):
+        eta_slip = _extract_range_or_num(m) * 7
         evidence.append(f"delay_weeks:{m.group(0)}")
-    elif m := _DAYS_DELAY_PATTERN.search(text):
-        eta_slip = int(m.group(1))
+    elif m := _first_non_negated_match(_DAYS_DELAY_PATTERN, text):
+        eta_slip = _extract_range_or_num(m)
         evidence.append(f"delay_days:{m.group(0)}")
-    elif m := _BARE_WEEKS_PATTERN.search(text):
-        eta_slip = int(m.group(1)) * 7
+    elif m := _first_non_negated_match(_BARE_WEEKS_PATTERN, text):
+        eta_slip = _extract_range_or_num(m) * 7
         evidence.append(f"delay_weeks:{m.group(0)}")
-    elif m := _BARE_DAYS_PATTERN.search(text):
-        eta_slip = int(m.group(1))
+    elif m := _first_non_negated_match(_BARE_DAYS_PATTERN, text):
+        eta_slip = _extract_range_or_num(m)
         evidence.append(f"delay_days:{m.group(0)}")
+    elif m := _first_non_negated_match(_FORTNIGHT_DELAY_PATTERN, text):
+        eta_slip = 14
+        evidence.append(f"delay_fortnight:{m.group(0)}")
 
     parsed_cal_date = _extract_revised_date(text, ref_dt)
     if parsed_cal_date is not None:

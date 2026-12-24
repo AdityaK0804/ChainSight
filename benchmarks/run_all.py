@@ -336,7 +336,7 @@ def run_all() -> Dict[str, Any]:
     print("3/6 Running Page's CUSUM early-warning drift benchmark...")
     cusum_metrics = benchmark_cusum_early_warning(n_trials=200, seed=GLOBAL_SEED)
 
-    print("4/6 Running controlled 7-policy multi-seed 365-day replay ablation (5 seeds)...")
+    print("4/6 Running controlled 8-policy multi-seed 365-day replay ablation (5 seeds, incl. equal-stock ROP)...")
     ablation_metrics = run_ablation_replay(
         dataco_split.empirical_delays_by_mode,
         days=365,
@@ -344,7 +344,7 @@ def run_all() -> Dict[str, Any]:
         n_rollouts=600,
     )
 
-    print("5/6 Running deterministic NLP parser evaluation (curated 100 + independent unseen 40 holdout)...")
+    print("5/6 Running deterministic NLP parser evaluation (curated 100 + 40-email regression corpus after tuning)...")
     parser_curated = evaluate_100_email_corpus()
     parser_unseen = evaluate_unseen_40_email_holdout()
 

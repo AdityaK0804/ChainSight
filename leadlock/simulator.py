@@ -6,15 +6,16 @@ across identical demand, delay, and email-disruption seeds (multi-seed median, r
 
     1. static_erp                     : Static ERP (s, Q) baseline
     2. tuned_rop_baseline             : Tuned safety-stock ROP (uses historical delay std, no email mitigation)
-    3. point_ml_greedy                : Point-estimate rolling-mean ROP adjustment
-    4. unconstrained_heuristic_agent  : Scripted unconstrained heuristic (NOT a live LLM) without MOQ/donor guards
-    5. conformal_milp_no_critic       : Online ACI + exact MILP (fixed balanced posture, NO Monte Carlo Critic)
-    6. leadlock_fixed_balanced_arm    : Full ACI + MILP + CRN Critic with FIXED balanced posture (RL control!)
-    7. leadlock_learned_bandit        : Full ACI + MILP + CRN Critic + LinUCB learned risk posture
+    3. tuned_rop_equal_stock          : Higher-buffer ROP (+6d extra safety stock to match LeadLock working capital)
+    4. point_ml_greedy                : Point-estimate rolling-mean ROP adjustment
+    5. unconstrained_heuristic_agent  : Scripted unconstrained heuristic (NOT a live LLM) without MOQ/donor guards
+    6. conformal_milp_no_critic       : Online ACI + exact MILP (fixed balanced posture, NO Monte Carlo Critic)
+    7. leadlock_fixed_balanced_arm    : Full ACI + MILP + CRN Critic with FIXED balanced posture (RL control!)
+    8. leadlock_learned_bandit        : Full ACI + MILP + CRN Critic + LinUCB learned risk posture
 
 Honesty note:
     Simulated costs pair empirical DataCo delay pools with synthetic SKU margins and injected
-    disruption emails. They are controlled simulation ablations — NOT measured customer ROI.
+    disruption emails. They are controlled simulation ablations, NOT measured customer ROI.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ DEFAULT_ABLATION_SEEDS: tuple[int, ...] = (2026, 2027, 2028, 2029, 2030)
 POLICY_ORDER: tuple[str, ...] = (
     "static_erp",
     "tuned_rop_baseline",
+    "tuned_rop_equal_stock",
     "point_ml_greedy",
     "unconstrained_heuristic_agent",
     "conformal_milp_no_critic",
@@ -222,9 +224,10 @@ def run_ablation_replay(
             "per_seed_runs": runs,
         }
 
-    # Explicit controlled comparisons (including fixed-arm vs learned-bandit RL control!)
+    # Explicit controlled comparisons (including equal-working-capital baseline and fixed-arm RL control!)
     static_med = aggregated["policies"]["static_erp"]["total_cost_usd"]["median"]
     tuned_med = aggregated["policies"]["tuned_rop_baseline"]["total_cost_usd"]["median"]
+    equal_stock_med = aggregated["policies"]["tuned_rop_equal_stock"]["total_cost_usd"]["median"]
     milp_no_critic_med = aggregated["policies"]["conformal_milp_no_critic"]["total_cost_usd"]["median"]
     fixed_arm_med = aggregated["policies"]["leadlock_fixed_balanced_arm"]["total_cost_usd"]["median"]
     bandit_med = aggregated["policies"]["leadlock_learned_bandit"]["total_cost_usd"]["median"]
@@ -235,6 +238,9 @@ def run_ablation_replay(
         ),
         "leadlock_learned_vs_tuned_rop_cost_delta_pct": round(
             100.0 * (tuned_med - bandit_med) / max(tuned_med, 1.0), 2
+        ),
+        "leadlock_learned_vs_equal_stock_rop_cost_delta_pct": round(
+            100.0 * (equal_stock_med - bandit_med) / max(equal_stock_med, 1.0), 2
         ),
         "critic_impact_vs_milp_no_critic_cost_delta_pct": round(
             100.0 * (milp_no_critic_med - fixed_arm_med) / max(milp_no_critic_med, 1.0), 2
@@ -344,7 +350,7 @@ def _simulate_policy(
                     target_po["is_shocked"] = True
                     disruption_events_seen += 1
 
-                    if policy_name in ("static_erp", "tuned_rop_baseline", "point_ml_greedy"):
+                    if policy_name in ("static_erp", "tuned_rop_baseline", "tuned_rop_equal_stock", "point_ml_greedy"):
                         no_decision_holds += 1
                     else:
                         parse_supplier_email_deterministic(
@@ -549,6 +555,9 @@ def _simulate_policy(
             elif policy_name == "tuned_rop_baseline":
                 # Tuned static safety stock using 90th-percentile historical mode delay
                 eff_rop = sku.base_lead_days * sku.daily_demand + mode_hist_pad.get(sku.mode, 2.0) * sku.daily_demand
+            elif policy_name == "tuned_rop_equal_stock":
+                # Matched working-capital ROP baseline (+6 extra days of safety stock to equalize average inventory value)
+                eff_rop = sku.base_lead_days * sku.daily_demand + (mode_hist_pad.get(sku.mode, 2.0) + 6.0) * sku.daily_demand
             elif policy_name == "point_ml_greedy":
                 mean_d = float(np.mean(observed_residuals[-15:])) if observed_residuals else 1.0
                 eff_rop = sku.reorder_point + max(0.0, mean_d) * sku.daily_demand

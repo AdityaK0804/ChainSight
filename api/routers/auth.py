@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import threading
+import time
 import uuid
+from collections import defaultdict, deque
+from typing import Deque, Dict
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from leadlock.optimizer import RUST_KERNEL_AVAILABLE
@@ -34,6 +38,43 @@ from ..services.forecasting import get_forecaster
 from ..services.health import get_or_create_policy
 
 router = APIRouter()
+
+LOGIN_RATE_LIMIT_MAX_FAILURES = 5
+LOGIN_RATE_LIMIT_WINDOW_SECONDS = 60.0
+_LOGIN_RL_LOCK = threading.Lock()
+_LOGIN_FAILURES: Dict[str, Deque[float]] = defaultdict(deque)
+
+
+def reset_login_rate_limiter() -> None:
+    """Clear in-memory failed-login counters (for test isolation)."""
+    with _LOGIN_RL_LOCK:
+        _LOGIN_FAILURES.clear()
+
+
+def _prune_and_check_login_rate_limit(key: str, now_mono: float) -> None:
+    with _LOGIN_RL_LOCK:
+        bucket = _LOGIN_FAILURES[key]
+        cutoff = now_mono - LOGIN_RATE_LIMIT_WINDOW_SECONDS
+        while bucket and bucket[0] < cutoff:
+            bucket.popleft()
+        if len(bucket) >= LOGIN_RATE_LIMIT_MAX_FAILURES:
+            retry_after = max(1, int(LOGIN_RATE_LIMIT_WINDOW_SECONDS - (now_mono - bucket[0])))
+            raise HTTPException(
+                status_code=429,
+                detail="Too many failed login attempts. Try again shortly.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+
+def _record_login_failure(key: str, now_mono: float) -> None:
+    with _LOGIN_RL_LOCK:
+        bucket = _LOGIN_FAILURES[key]
+        bucket.append(now_mono)
+
+
+def _clear_login_failures(key: str) -> None:
+    with _LOGIN_RL_LOCK:
+        _LOGIN_FAILURES.pop(key, None)
 
 
 @router.get("/health", tags=["System"])
@@ -89,11 +130,19 @@ def signup(req: SignupRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/v1/auth/login", tags=["Auth & Team"])
-def login(req: LoginRequest, db: Session = Depends(get_db)):
+def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     email = req.email.strip().lower()
+    client_ip = request.client.host if request.client else "unknown"
+    rl_key = f"{email}|{client_ip}"
+    now_mono = time.monotonic()
+    _prune_and_check_login_rate_limit(rl_key, now_mono)
+
     user = db.query(UserAccountRecord).filter_by(email=email, is_active=True).first()
     if not user or not user.password_hash or not verify_password(req.password, user.password_hash):
+        _record_login_failure(rl_key, now_mono)
         raise HTTPException(status_code=401, detail="Invalid email or password.")
+
+    _clear_login_failures(rl_key)
     ws = db.query(WorkspaceRecord).filter_by(tenant_id=user.tenant_id).first()
     return {
         "access_token": issue_access_token(user),
@@ -174,11 +223,41 @@ def list_workspace_members(
     auth: AuthContext = Depends(require_roles("owner")),
     db: Session = Depends(get_db),
 ):
-    rows = db.query(UserAccountRecord).filter_by(tenant_id=auth.tenant_id).all()
+    rows = db.query(UserAccountRecord).filter_by(tenant_id=auth.tenant_id, is_active=True).all()
     return {
         "count": len(rows),
         "members": [{"id": u.id, "email": u.email, "full_name": u.full_name, "role": u.role} for u in rows],
     }
+
+
+@router.delete("/v1/auth/members/{member_id}", tags=["Auth & Team"])
+def remove_workspace_member(
+    member_id: int,
+    auth: AuthContext = Depends(require_roles("owner")),
+    db: Session = Depends(get_db),
+):
+    """Deactivate and remove a workspace member (cannot remove self or last active owner)."""
+    target = db.query(UserAccountRecord).filter_by(id=member_id, tenant_id=auth.tenant_id, is_active=True).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Workspace member not found.")
+    if auth.user_id is not None and target.id == auth.user_id:
+        raise HTTPException(status_code=400, detail="Owners cannot remove themselves.")
+    if target.role == "owner":
+        other_owners = (
+            db.query(UserAccountRecord)
+            .filter(
+                UserAccountRecord.tenant_id == auth.tenant_id,
+                UserAccountRecord.role == "owner",
+                UserAccountRecord.is_active.is_(True),
+                UserAccountRecord.id != target.id,
+            )
+            .count()
+        )
+        if other_owners == 0:
+            raise HTTPException(status_code=400, detail="Cannot remove the last active workspace owner.")
+    target.is_active = False
+    db.commit()
+    return {"removed": True, "id": target.id, "email": target.email}
 
 
 @router.post("/v1/auth/api-keys", status_code=201, tags=["Auth & Team"])

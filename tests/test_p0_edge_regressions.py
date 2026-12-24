@@ -720,8 +720,8 @@ def test_two_tenants_identical_signal_id_isolated_zoho_sandbox_transfers_and_inv
             assert t_b.transfer_orders[0]["organization_id"] == f"sandbox-{tid_b}"
 
             # Outbound X-Idempotency-Key headers must be namespaced by tenant + action
-            req_key_a = t_a.request_log[0]["idempotency_key"]
-            req_key_b = t_b.request_log[0]["idempotency_key"]
+            req_key_a = next(r["idempotency_key"] for r in t_a.request_log if r["method"] == "POST")
+            req_key_b = next(r["idempotency_key"] for r in t_b.request_log if r["method"] == "POST")
             assert req_key_a != req_key_b
             assert tid_a in req_key_a and "warehouse_transfer" in req_key_a
             assert tid_b in req_key_b and "warehouse_transfer" in req_key_b

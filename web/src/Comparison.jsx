@@ -85,26 +85,33 @@ export function Performance() {
       <div ref={ref} className="proof-grid">
         <article>
           <small>Simulation speed</small>
-          <strong>23.45×</strong>
-          <p>Reported Rust PyO3 speedup over Python across 15 paired runs of 10,000 rollouts.</p>
-          <Bar label="Python median" metric="606.19 ms" width={100} />
-          <Bar label="Rust median" metric="25.91 ms" width={(25.91 / 606.19) * 100} />
+          <strong>24.11×</strong>
+          <p>
+            Rust PyO3 speedup over Python across 15 paired runs of 10,000 rollouts (Python 3.12, 4 vCPU
+            Linux; varies by runtime and CPU).
+          </p>
+          <Bar label="Python median" metric="629.81 ms" width={100} />
+          <Bar label="Rust median" metric="26.22 ms" width={(26.22 / 629.81) * 100} />
         </article>
         <article>
           <small>Offline parser</small>
           <strong>100%</strong>
-          <p>PO, event, ETA and price matched on the curated 100 and unseen 40. Live LLMs were excluded.</p>
+          <p>
+            PO, event, ETA and price matched on the curated 100 and 40-email regression set after tuning.
+            Live LLMs were excluded.
+          </p>
           <Bar label="Curated injections blocked" metric="8 / 8" width={100} />
-          <Bar label="Holdout injections blocked" metric="5 / 5" width={100} />
+          <Bar label="Regression injections blocked" metric="5 / 5" width={100} />
         </article>
         <article>
-          <small>Constraint violations</small>
+          <small>Constraint enforcement</small>
           <strong>0 / 99</strong>
           <p>
-            Violations with Leadlock’s learned bandit in the controlled 5-seed, 365-day simulated ablation.
+            Contract violations enforced by design via MILP constraints and critic gate, versus 95/109 for
+            the unconstrained heuristic.
           </p>
           <Bar label="Scripted heuristic" metric="95 / 109" width={87.16} />
-          <Bar label="Leadlock" metric="0 / 99" width={0} />
+          <Bar label="Leadlock (by design)" metric="0 / 99" width={0} />
         </article>
       </div>
       <div className="gap-end">

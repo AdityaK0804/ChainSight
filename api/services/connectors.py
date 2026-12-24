@@ -86,34 +86,53 @@ def resolve_connector(
         if db is None or not tenant_id:
             raise HTTPException(status_code=400, detail="zoho_live requires an authenticated tenant configuration.")
         cfg = db.query(TenantConnectorConfigRecord).filter_by(tenant_id=tenant_id).first()
-        if not cfg or not cfg.is_live_mode or not cfg.zoho_org_id or not cfg.zoho_access_token:
+        if not cfg or not cfg.is_live_mode or not cfg.zoho_org_id or (not cfg.zoho_access_token and not cfg.zoho_refresh_token):
             raise HTTPException(
                 status_code=422,
                 detail=(
                     "Live Zoho Inventory connector is not configured (requires is_live_mode=true, "
-                    "zoho_org_id, and zoho_access_token). Refusing to fall back to mock transport."
+                    "zoho_org_id, and zoho_access_token or refresh credentials). Refusing to fall back to mock transport."
                 ),
             )
+
+        def _persist_refreshed_token(new_token: str, new_exp) -> None:
+            cfg.zoho_access_token = new_token
+            cfg.zoho_token_expires_at = new_exp
+            db.commit()
+
         return ZohoInventoryConnector(
             organization_id=cfg.zoho_org_id,
             access_token=cfg.zoho_access_token,
             base_url=cfg.zoho_base_url or "https://www.zohoapis.in/inventory/v1",
             transport=None,  # Strictly real outbound HTTP
             tenant_id=tenant_id,
+            refresh_token=cfg.zoho_refresh_token or "",
+            client_id=cfg.zoho_client_id or "",
+            client_secret=cfg.zoho_client_secret or "",
+            accounts_url=cfg.zoho_accounts_url or "https://accounts.zoho.in",
+            token_expires_at=cfg.zoho_token_expires_at,
+            item_id_map=dict(cfg.zoho_item_id_map or {}),
+            warehouse_id_map=dict(cfg.zoho_warehouse_id_map or {}),
+            vendor_id_map=dict(cfg.zoho_vendor_id_map or {}),
+            on_token_refreshed=_persist_refreshed_token,
         )
 
     if mode == "generic_webhook":
         if db is None or not tenant_id:
             raise HTTPException(status_code=400, detail="generic_webhook requires tenant configuration.")
         cfg = db.query(TenantConnectorConfigRecord).filter_by(tenant_id=tenant_id).first()
-        if not cfg or not cfg.outbound_webhook_url:
+        secret = (cfg.webhook_signing_secret or "").strip() if cfg else ""
+        if not cfg or not cfg.outbound_webhook_url or not secret or secret == "leadlock-webhook-secret":
             raise HTTPException(
                 status_code=422,
-                detail="Generic webhook connector requires outbound_webhook_url in /v1/connectors/config.",
+                detail=(
+                    "Generic webhook connector requires outbound_webhook_url and a unique non-default "
+                    "webhook_signing_secret in /v1/connectors/config."
+                ),
             )
         return GenericWebhookConnector(
             webhook_url=cfg.outbound_webhook_url,
-            signing_secret=cfg.webhook_signing_secret or "leadlock-webhook-secret",
+            signing_secret=secret,
             transport=None,
         )
 

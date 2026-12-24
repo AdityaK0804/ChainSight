@@ -31,7 +31,13 @@ from sqlalchemy.orm import Session
 
 from leadlock.connectors import BaseERPConnector, ERPWriteResult
 
-from ..models import DecisionProposalRecord, DecisionTraceRecord, ExecutionOutboxRecord, SKURecord
+from ..models import (
+    DecisionProposalRecord,
+    DecisionTraceRecord,
+    ExecutionOutboxRecord,
+    PurchaseOrderRecord,
+    SKURecord,
+)
 from .connectors import resolve_connector
 
 DEFAULT_LEASE_TTL_SECONDS = 60
@@ -347,6 +353,65 @@ async def dispatch_outbox_item(
                 bal[src] = max(0, int(bal.get(src, 0)) - qty)
                 bal[dst] = int(bal.get(dst, 0)) + qty
                 sku.warehouse_balances = bal
+        elif action_type == "split_po":
+            backup_po_num = (wb.external_reference_id or f"PO-BK-{item.proposal_id}-{item.id}").strip()
+            existing_backup = (
+                db.query(PurchaseOrderRecord)
+                .filter_by(tenant_id=tenant_id, po_number=backup_po_num)
+                .first()
+            )
+            if existing_backup is None:
+                lead_days = max(1, int(payload.get("lead_time_days", 6)))
+                exp_iso = str(payload.get("expected_delivery_iso") or "").strip()
+                expected_arr = now_done + timedelta(days=lead_days)
+                if exp_iso:
+                    try:
+                        parsed_dt = datetime.fromisoformat(exp_iso)
+                        expected_arr = (
+                            parsed_dt if parsed_dt.tzinfo is not None else parsed_dt.replace(tzinfo=timezone.utc)
+                        )
+                    except ValueError:
+                        pass
+                db.add(
+                    PurchaseOrderRecord(
+                        tenant_id=tenant_id,
+                        po_number=backup_po_num,
+                        sku=str(payload["sku"]),
+                        supplier_code=str(payload["backup_supplier_id"]),
+                        target_warehouse=str(payload.get("target_warehouse") or "WH-A"),
+                        shipping_mode="Backup Express",
+                        quantity=max(1, int(payload["quantity"])),
+                        unit_price=float(payload["unit_price"]),
+                        scheduled_days=lead_days,
+                        eta_days_from_now=lead_days,
+                        expected_arrival_at=expected_arr,
+                        parent_po_number=str(payload.get("parent_po_number") or "") or None,
+                        source_proposal_id=item.proposal_id,
+                        status="open",
+                        order_placed_at=now_done,
+                    )
+                )
+        elif action_type == "update_eta":
+            orig_po_num = str(payload.get("po_number") or "").strip()
+            new_iso = str(payload.get("new_expected_delivery_iso") or "").strip()
+            if orig_po_num and new_iso:
+                po_row = (
+                    db.query(PurchaseOrderRecord)
+                    .filter_by(tenant_id=tenant_id, po_number=orig_po_num)
+                    .first()
+                )
+                if po_row is not None:
+                    try:
+                        parsed_dt = datetime.fromisoformat(new_iso)
+                        expected_arr = (
+                            parsed_dt if parsed_dt.tzinfo is not None else parsed_dt.replace(tzinfo=timezone.utc)
+                        )
+                        po_row.expected_arrival_at = expected_arr
+                        po_row.eta_days_from_now = max(
+                            0, int(round((expected_arr - now_done).total_seconds() / 86400.0))
+                        )
+                    except ValueError:
+                        pass
 
         db.commit()
         wb_dict = asdict(wb)

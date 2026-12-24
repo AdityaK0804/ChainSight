@@ -10,6 +10,7 @@ core/ml_models/*.pkl
 staticfiles/
 .vercel
 .env*
+!.env.example
 data/*.csv
 leadlock.db
 leadlock/artifacts/

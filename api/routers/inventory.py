@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
@@ -24,6 +25,32 @@ from ..schemas import OrderUpsertRequest, PolicyUpdateRequest, SKUUpsertRequest,
 from ..services.health import compute_tenant_health, get_or_create_policy
 
 router = APIRouter()
+
+
+def _norm_utc(ts: Optional[datetime]) -> Optional[datetime]:
+    if ts is None:
+        return None
+    return ts if ts.tzinfo is not None else ts.replace(tzinfo=timezone.utc)
+
+
+def compute_order_arrival_at(o: PurchaseOrderRecord, now: Optional[datetime] = None) -> datetime:
+    """Return canonical expected arrival timestamp for a PO (backfilling legacy rows from placed_at + eta)."""
+    if o.expected_arrival_at is not None:
+        return _norm_utc(o.expected_arrival_at)  # type: ignore[return-value]
+    base = _norm_utc(o.order_placed_at) or _norm_utc(o.created_at) or (now or datetime.now(timezone.utc))
+    return base + timedelta(days=int(o.eta_days_from_now or 0))
+
+
+def compute_remaining_eta_days(o: PurchaseOrderRecord, now: Optional[datetime] = None) -> int:
+    """Dynamically compute remaining days until expected arrival so ETAs count down over time."""
+    if o.status in ("delivered", "cancelled"):
+        return 0
+    ref_now = _norm_utc(now) or datetime.now(timezone.utc)
+    arrival_at = compute_order_arrival_at(o, ref_now)
+    delta_days = (arrival_at - ref_now).total_seconds() / 86400.0
+    if delta_days >= 0:
+        return int(math.ceil(delta_days - 1e-6))
+    return int(math.floor(delta_days + 1e-6))
 
 
 def _serialize_supplier(s: SupplierRecord) -> Dict[str, Any]:
@@ -60,6 +87,9 @@ def _serialize_sku(k: SKURecord) -> Dict[str, Any]:
 
 
 def _serialize_order(o: PurchaseOrderRecord) -> Dict[str, Any]:
+    now_utc = datetime.now(timezone.utc)
+    arrival_at = compute_order_arrival_at(o, now_utc)
+    rem_eta = compute_remaining_eta_days(o, now_utc)
     return {
         "id": o.id,
         "po_number": o.po_number,
@@ -72,7 +102,10 @@ def _serialize_order(o: PurchaseOrderRecord) -> Dict[str, Any]:
         "remaining_quantity": max(0, o.quantity - o.received_quantity),
         "unit_price": o.unit_price,
         "scheduled_days": o.scheduled_days,
-        "eta_days_from_now": o.eta_days_from_now,
+        "eta_days_from_now": rem_eta,
+        "expected_arrival_at": arrival_at.isoformat(),
+        "parent_po_number": o.parent_po_number,
+        "source_proposal_id": o.source_proposal_id,
         "status": o.status,
         "conformal_p90_delay": o.conformal_p90_delay,
         "predicted_raw_q90_delay": o.predicted_raw_q90_delay,
@@ -222,6 +255,7 @@ def seed_demo_workspace(
             db.add(SKURecord(tenant_id=tenant_id, **k))
 
     if not db.query(PurchaseOrderRecord).filter_by(tenant_id=tenant_id, po_number="PO-2026-0891").first():
+        now_utc = datetime.now(timezone.utc)
         db.add(
             PurchaseOrderRecord(
                 tenant_id=tenant_id,
@@ -234,6 +268,7 @@ def seed_demo_workspace(
                 unit_price=28.50,
                 scheduled_days=14,
                 eta_days_from_now=5,
+                expected_arrival_at=now_utc + timedelta(days=5),
                 status="in_transit",
             )
         )
@@ -400,6 +435,12 @@ def create_order(
     if db.query(PurchaseOrderRecord).filter_by(tenant_id=auth.tenant_id, po_number=req.po_number).first():
         raise HTTPException(status_code=409, detail="PO number already exists in workspace.")
     payload = req.model_dump(exclude_none=True)
+    now_utc = datetime.now(timezone.utc)
+    if "expected_arrival_at" not in payload:
+        base_ts = _norm_utc(payload.get("order_placed_at")) or now_utc
+        payload["expected_arrival_at"] = base_ts + timedelta(days=int(payload.get("eta_days_from_now", 7)))
+    else:
+        payload["expected_arrival_at"] = _norm_utc(payload["expected_arrival_at"])
     row = PurchaseOrderRecord(tenant_id=auth.tenant_id, **payload)
     db.add(row)
     db.flush()
@@ -430,8 +471,13 @@ def update_order(
     row = db.query(PurchaseOrderRecord).filter_by(tenant_id=auth.tenant_id, po_number=po_number).first()
     if not row:
         raise HTTPException(status_code=404, detail="PO not found.")
-    for k, v in req.model_dump(exclude={"po_number"}, exclude_none=True).items():
+    updates = req.model_dump(exclude={"po_number"}, exclude_none=True)
+    for k, v in updates.items():
         setattr(row, k, v)
+    if "expected_arrival_at" in updates and updates["expected_arrival_at"] is not None:
+        row.expected_arrival_at = _norm_utc(updates["expected_arrival_at"])
+    elif "eta_days_from_now" in updates:
+        row.expected_arrival_at = datetime.now(timezone.utc) + timedelta(days=int(updates["eta_days_from_now"]))
     db.commit()
     return _serialize_order(row)
 

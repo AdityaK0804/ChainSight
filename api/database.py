@@ -60,6 +60,9 @@ _ADDITIVE_COLUMN_MIGRATIONS: Tuple[Tuple[str, str, str], ...] = (
     ("ll_purchase_orders", "forecast_predicted_at", "TIMESTAMP"),
     ("ll_purchase_orders", "feedback_closed", "BOOLEAN DEFAULT FALSE"),
     ("ll_purchase_orders", "completed_at", "TIMESTAMP"),
+    ("ll_purchase_orders", "expected_arrival_at", "TIMESTAMP"),
+    ("ll_purchase_orders", "parent_po_number", "VARCHAR(64)"),
+    ("ll_purchase_orders", "source_proposal_id", "INTEGER"),
     ("ll_receipts", "receipt_idempotency_key", "VARCHAR(128)"),
     ("ll_receipts", "received_at", "TIMESTAMP"),
     ("ll_decision_proposals", "plan_version", "INTEGER DEFAULT 1"),
@@ -68,9 +71,19 @@ _ADDITIVE_COLUMN_MIGRATIONS: Tuple[Tuple[str, str, str], ...] = (
     ("ll_decision_proposals", "execution_status", "VARCHAR(32) DEFAULT 'not_started'"),
     ("ll_decision_proposals", "approved_plan_signature", "VARCHAR(64) DEFAULT ''"),
     ("ll_decision_proposals", "input_snapshot_json", "JSON"),
+    ("ll_decision_proposals", "processing_started_at", "TIMESTAMP"),
+    ("ll_decision_proposals", "processing_lease_expires_at", "TIMESTAMP"),
     ("ll_execution_outbox", "lease_token", "VARCHAR(64)"),
     ("ll_execution_outbox", "lease_expires_at", "TIMESTAMP"),
     ("ll_execution_outbox", "mirror_applied", "BOOLEAN DEFAULT FALSE"),
+    ("ll_connector_configs", "zoho_refresh_token", "VARCHAR(512) DEFAULT ''"),
+    ("ll_connector_configs", "zoho_client_id", "VARCHAR(200) DEFAULT ''"),
+    ("ll_connector_configs", "zoho_client_secret", "VARCHAR(256) DEFAULT ''"),
+    ("ll_connector_configs", "zoho_accounts_url", "VARCHAR(200) DEFAULT 'https://accounts.zoho.in'"),
+    ("ll_connector_configs", "zoho_token_expires_at", "TIMESTAMP"),
+    ("ll_connector_configs", "zoho_item_id_map", "JSON"),
+    ("ll_connector_configs", "zoho_warehouse_id_map", "JSON"),
+    ("ll_connector_configs", "zoho_vendor_id_map", "JSON"),
 )
 
 
@@ -86,6 +99,13 @@ def run_migrations(target_engine=None, migrations: Iterable[Tuple[str, str, str]
             existing_cols = {c["name"] for c in insp.get_columns(table_name)}
             if col_name not in existing_cols:
                 conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"))
+        if "ll_connector_configs" in existing_tables:
+            conn.execute(
+                text(
+                    "UPDATE ll_connector_configs SET webhook_signing_secret = '' "
+                    "WHERE webhook_signing_secret = 'leadlock-webhook-secret'"
+                )
+            )
 
 
 def init_db(target_engine=None) -> None:
