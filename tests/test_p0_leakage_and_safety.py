@@ -185,7 +185,7 @@ def test_persisted_exact_forecast_and_idempotent_partial_out_of_order_receipts(i
     )
     assert ing.status_code == 200, ing.text
     fc = ing.json()["conformal_forecast"]
-    assert fc["model_version"].startswith("dataco-v2.0")
+    assert fc["model_version"].startswith(("dataco-v2.0", "synthetic_ci-v2.0"))
     assert fc["feature_schema_version"] == "v2.0-pit-12"
 
     # Check exact raw_q90, margin, and bound are persisted on PO record

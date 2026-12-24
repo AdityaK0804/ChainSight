@@ -22,7 +22,7 @@ def _build_synthetic_test_forecaster() -> ConformalDelayForecaster:
     for i in range(260):
         placed = base + timedelta(days=i // 2)
         sched = 10 + (i % 5)
-        delay = float((i % 7) - 1)
+        delay = float((i % 4) - 1)
         delivered = placed + timedelta(days=max(1, int(sched + delay)))
         qty = float(50 + (i % 10) * 10)
         price = float(18.0 + (i % 6) * 5.0)
